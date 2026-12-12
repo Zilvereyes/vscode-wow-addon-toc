@@ -545,4 +545,4 @@ async function findFileReferenceProblems(directory, manifestName, sdk, report = 
     };
 }
 
-module.exports = { defaultSecurityLimits, estimateTocItems, findFileReferenceProblems, frameElementNames, inspectAddonSources };
+module.exports = { countLines, defaultSecurityLimits, estimateTocItems, findFileReferenceProblems, frameElementNames, inspectAddonSources };

@@ -1,14 +1,13 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { clientTocSuffixes } = require("./toc-client.cjs");
-const { estimateTocItems, defaultSecurityLimits } = require("./xml-references.cjs");
+const { countLines, estimateTocItems, defaultSecurityLimits } = require("./xml-references.cjs");
 
 // This file is shared with wow-addon-dev. It finds the folders of an AddOn's dependencies, which the client
 // loads before the AddOn. A dependency is looked up as a folder next to the AddOn folder, as in Interface/AddOns.
 
 // More dependencies than this are left out with a note.
 const maxDependencies = 50;
-const maxTocBytes = 1024 * 1024;
 // A TOC name is a folder name. Anything that could leave the AddOns folder is refused.
 const folderName = /^[^\\/:*?"<>|\x00-\x1f]+$/;
 
@@ -114,19 +113,48 @@ async function findAddonDependencies(directory, names, settings = {}, options = 
     return { found, missing, notes };
 }
 
+// Invalid UTF-8 is refused rather than replaced, as the reference check refuses it.
+const decoder = new TextDecoder("utf-8", { fatal: true });
+
+// Reads at most maxBytes of the file and refuses a larger one, also when it grows while it is read.
+async function readTocText(file, manifestName, maxBytes) {
+    const handle = await fs.open(file, "r");
+    try {
+        if (!(await handle.stat()).isFile()) throw new Error(manifestName + " is not a file.");
+        const chunks = [];
+        let length = 0;
+        const buffer = Buffer.alloc(64 * 1024);
+        for (;;) {
+            const { bytesRead } = await handle.read(buffer, 0, Math.min(buffer.length, maxBytes - length + 1), null);
+            if (!bytesRead) break;
+            length += bytesRead;
+            if (length > maxBytes) throw new Error(manifestName + " is larger than " + maxBytes + " bytes.");
+            chunks.push(Buffer.from(buffer.subarray(0, bytesRead)));
+        }
+        return decoder.decode(Buffer.concat(chunks, length));
+    } finally {
+        await handle.close();
+    }
+}
+
 /**
- * Reads manifestName in directory and finds its dependencies. Throws when the TOC cannot be read or has errors.
+ * Reads manifestName in directory and finds its dependencies. The TOC is read under the reference check's
+ * limits (options.limits overrides them) and decoding, so the lookup accepts the TOCs that check accepts.
+ * Throws when the TOC cannot be read, exceeds a limit or has errors.
  */
 async function readAddonDependencies(directory, manifestName, sdk, settings = {}, options = {}) {
+    const limits = { ...defaultSecurityLimits, ...options.limits };
     const file = path.join(directory, manifestName);
-    const stat = await fs.stat(file);
-    if (!stat.isFile()) throw new Error(manifestName + " is not a file.");
-    if (stat.size > maxTocBytes) throw new Error(manifestName + " is larger than " + maxTocBytes + " bytes.");
-    const text = await fs.readFile(file, "utf8");
-    if (estimateTocItems(text) > defaultSecurityLimits.maxParserItems) {
-        throw new Error(manifestName + " has more than " + defaultSecurityLimits.maxParserItems + " entries.");
+    const text = await readTocText(file, manifestName, limits.maxFileBytes);
+    // Bound the parser's input before it runs, because it builds its whole output at once.
+    if (countLines(text) > limits.maxTocLines) {
+        throw new Error(manifestName + " has more than " + limits.maxTocLines + " lines.");
     }
+    const tooManyEntries = () => new Error(manifestName + " has more than " + limits.maxParserItems + " entries.");
+    if (estimateTocItems(text) > limits.maxParserItems) throw tooManyEntries();
     const { metadata, diagnostics } = sdk.parseToc(text, file);
+    if (diagnostics.length + metadata.fileEntries.length + metadata.savedVariableDeclarations.length >
+        limits.maxParserItems) throw tooManyEntries();
     if (diagnostics.some(issue => issue.severity === "error")) throw new Error(manifestName + " contains errors.");
     return findAddonDependencies(directory,
         { required: metadata.dependencies, optional: metadata.optionalDependencies }, settings, options);
