@@ -121,6 +121,18 @@ test("reads the TOC under the reference check's limits and decoding", async t =>
     assert.deepEqual(names(await readAddonDependencies(demo, "Demo.toc", sdk)), [["Lib", "Lib.toc", true]]);
 });
 
+test("stops when parsing the TOC used up the time limit", async t => {
+    const root = await addons(t, { "Demo/Demo.toc": "## Dependencies: Lib\n", "Lib/Lib.toc": "## Title: Lib\n" });
+    // A parser that takes longer than the limit, as a large TOC can.
+    const slow = { parseToc(...args) {
+        const until = Date.now() + 60;
+        while (Date.now() < until);
+        return sdk.parseToc(...args);
+    } };
+    await assert.rejects(readAddonDependencies(path.join(root, "Demo"), "Demo.toc", slow, {}, { limits: { maxElapsedMs: 30 } }),
+        /Dependency lookup stopped after 30 ms\./);
+});
+
 test("refuses a named pipe as the TOC without waiting for a writer", { skip: process.platform === "win32" }, async t => {
     const root = await addons(t, { "Lib/Lib.toc": "## Title: Lib\n" });
     await fs.mkdir(path.join(root, "Demo"));

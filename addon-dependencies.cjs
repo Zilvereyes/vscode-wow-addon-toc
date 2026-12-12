@@ -167,6 +167,8 @@ async function readAddonDependencies(directory, manifestName, sdk, settings = {}
     if (estimateTocItems(text) > limits.maxParserItems) throw tooManyEntries();
     checkTime();
     const { metadata, diagnostics } = sdk.parseToc(text, file);
+    // Parsing runs at once, so the time it took is checked before the lookup goes on.
+    checkTime();
     if (diagnostics.length + metadata.fileEntries.length + metadata.savedVariableDeclarations.length >
         limits.maxParserItems) throw tooManyEntries();
     if (diagnostics.some(issue => issue.severity === "error")) throw new Error(manifestName + " contains errors.");
