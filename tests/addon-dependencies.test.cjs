@@ -90,6 +90,72 @@ test("looks up at most the first dependencies and stops when cancelled", async t
         { signal: controller.signal }), { name: "AbortError" });
 });
 
+test("reads a TOC above 1 MiB that the reference check accepts", async t => {
+    const filler = "# " + "x".repeat(1021) + "\n";
+    const text = "## Dependencies: Lib\n" + filler.repeat(2 * 1024) + "Demo.lua\n";
+    assert.ok(Buffer.byteLength(text) > 2 * 1024 * 1024);
+    const root = await addons(t, { "Demo/Demo.toc": text, "Lib/Lib.toc": "## Title: Lib\n" });
+    const result = await readAddonDependencies(path.join(root, "Demo"), "Demo.toc", sdk);
+    assert.deepEqual(names(result), [["Lib", "Lib.toc", true]]);
+});
+
+test("reads the TOC under the reference check's limits and decoding", async t => {
+    const root = await addons(t, {
+        "Demo/Demo.toc": "## Dependencies: Lib\nOne.lua\nTwo.lua\n",
+        "Demo/Bad.toc": Buffer.from("## Dependencies: Lib\xff\n", "latin1"),
+        "Lib/Lib.toc": "## Title: Lib\n"
+    });
+    const demo = path.join(root, "Demo");
+    // Invalid UTF-8 is refused, as the reference check refuses it, instead of being replaced.
+    await assert.rejects(readAddonDependencies(demo, "Bad.toc", sdk), { code: "ERR_ENCODING_INVALID_ENCODED_DATA" });
+    await assert.rejects(readAddonDependencies(demo, "Demo.toc", sdk, {}, { limits: { maxFileBytes: 20 } }),
+        /Demo\.toc is larger than 20 bytes\./);
+    await assert.rejects(readAddonDependencies(demo, "Demo.toc", sdk, {}, { limits: { maxTocLines: 2 } }),
+        /Demo\.toc has more than 2 lines\./);
+    await assert.rejects(readAddonDependencies(demo, "Demo.toc", sdk, {}, { limits: { maxParserItems: 1 } }),
+        /Demo\.toc has more than 1 entries\./);
+    await assert.rejects(readAddonDependencies(demo, "Demo.toc", sdk, {}, { limits: { maxTotalBytes: 20 } }),
+        /Demo\.toc is larger than 20 bytes\./);
+    await assert.rejects(readAddonDependencies(demo, "Demo.toc", sdk, {}, { limits: { maxElapsedMs: 0 } }),
+        /Dependency lookup stopped after 0 ms\./);
+    assert.deepEqual(names(await readAddonDependencies(demo, "Demo.toc", sdk)), [["Lib", "Lib.toc", true]]);
+});
+
+test("stops when parsing the TOC used up the time limit", async t => {
+    const root = await addons(t, { "Demo/Demo.toc": "## Dependencies: Lib\n", "Lib/Lib.toc": "## Title: Lib\n" });
+    // A parser that takes longer than the limit, as a large TOC can.
+    const slow = { parseToc(...args) {
+        const until = Date.now() + 60;
+        while (Date.now() < until);
+        return sdk.parseToc(...args);
+    } };
+    await assert.rejects(readAddonDependencies(path.join(root, "Demo"), "Demo.toc", slow, {}, { limits: { maxElapsedMs: 30 } }),
+        /Dependency lookup stopped after 30 ms\./);
+});
+
+test("stops when looking up the dependency folders used up the time limit", async t => {
+    const root = await addons(t, { "Demo/Demo.toc": "## Dependencies: Lib\n", "Lib/Lib.toc": "## Title: Lib\n" });
+    // A slow folder listing, as on a network drive.
+    const readdir = fs.readdir;
+    fs.readdir = async (...args) => {
+        await new Promise(resolve => setTimeout(resolve, 60));
+        return readdir(...args);
+    };
+    try {
+        await assert.rejects(readAddonDependencies(path.join(root, "Demo"), "Demo.toc", sdk, {}, { limits: { maxElapsedMs: 30 } }),
+            /Dependency lookup stopped after 30 ms\./);
+    } finally {
+        fs.readdir = readdir;
+    }
+});
+
+test("refuses a named pipe as the TOC without waiting for a writer", { skip: process.platform === "win32" }, async t => {
+    const root = await addons(t, { "Lib/Lib.toc": "## Title: Lib\n" });
+    await fs.mkdir(path.join(root, "Demo"));
+    require("node:child_process").execFileSync("mkfifo", [path.join(root, "Demo", "Demo.toc")]);
+    await assert.rejects(readAddonDependencies(path.join(root, "Demo"), "Demo.toc", sdk), /Demo\.toc is not a file\./);
+});
+
 test("refuses a TOC with errors", async t => {
     const root = await addons(t, { "Demo/Demo.toc": "## Title [Unrecognized]: Test\n" });
     await assert.rejects(readAddonDependencies(path.join(root, "Demo"), "Demo.toc", sdk), /Demo\.toc contains errors\./);
