@@ -77,6 +77,19 @@ test("repeated replacements keep only the backup of the previous file", async t 
     assert.equal(await fs.readFile(path.join(library, "SavedVariables.lua.mine.bak"), "utf8"), "mine");
 });
 
+test("a .bak file that is not a generated backup is not replaced", async t => {
+    const { root } = await workspace(t);
+    const library = path.join(root, "Editor", "LuaLS");
+    const first = Buffer.from(generatedHeader + "First = nil\n");
+    const second = Buffer.from(generatedHeader + "Second = nil\n");
+    await replaceSavedVariablesFile(root, undefined, first);
+    await fs.writeFile(path.join(library, "SavedVariables.lua.bak"), "my own notes");
+    const { backup } = await replaceSavedVariablesFile(root, first, second);
+    assert.equal(await fs.readFile(path.join(library, "SavedVariables.lua.bak"), "utf8"), "my own notes");
+    assert.match(path.basename(backup), /^SavedVariables\.lua\.[0-9a-f-]{36}\.bak$/);
+    assert.deepEqual(await fs.readFile(backup), first);
+});
+
 test("the backup is not moved through a folder swapped for a link", async t => {
     const { root, outside } = await workspace(t);
     const library = path.join(root, "Editor", "LuaLS");
@@ -84,8 +97,10 @@ test("the backup is not moved through a folder swapped for a link", async t => {
     const versions = [1, 2].map(number => Buffer.from(generatedHeader + "Version" + number + " = nil\n"));
     await replaceSavedVariablesFile(root, undefined, versions[0]);
     // A file outside the workspace with the name of the kept backup.
+    // It looks like a generated backup, so only the swapped folder keeps it from being replaced.
     const external = path.join(outside, "SavedVariables.lua.bak");
-    await fs.writeFile(external, "outside");
+    const outsideBytes = Buffer.from(generatedHeader + "Outside = nil\n");
+    await fs.writeFile(external, outsideBytes);
 
     // The swap happens after the folder is checked and before the backup is moved.
     const rename = fs.rename;
@@ -104,7 +119,7 @@ test("the backup is not moved through a folder swapped for a link", async t => {
         fs.rename = rename;
     }
     if (!swapped) return;
-    assert.equal(await fs.readFile(external, "utf8"), "outside");
+    assert.deepEqual(await fs.readFile(external), outsideBytes);
     // The backup keeps its unique name in the folder where it was written.
     assert.deepEqual(await fs.readFile(path.join(moved, path.basename(result.backup))), versions[0]);
 });
