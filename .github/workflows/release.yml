@@ -39,6 +39,11 @@ jobs:
           npm --prefix .ci/wow-addon-sdk run build
           npm ci --ignore-scripts --no-audit --no-fund
           npm run build:sdk -- .ci/wow-addon-sdk
+      # A release is not published when an editor test fails.
+      - name: Run the editor tests
+        run: |
+          command -v xvfb-run || { sudo apt-get update && sudo apt-get install -y xvfb; }
+          xvfb-run -a npm run test:editor
       - name: Package and verify the VSIX
         id: vsix
         run: |

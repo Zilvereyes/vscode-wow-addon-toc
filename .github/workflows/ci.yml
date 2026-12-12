@@ -64,3 +64,35 @@ jobs:
           unzip -p "$artifact" extension/dist/sdk.cjs | cmp - dist/sdk.cjs
           unzip -p "$artifact" extension/dist/SDK-LICENSE.txt | cmp - dist/SDK-LICENSE.txt
           unzip -p "$artifact" extension/check-addon.cjs | cmp - check-addon.cjs
+
+  editor:
+    name: Editor tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - name: Read the SDK source pin
+        id: sdk
+        run: node -p '"revision=" + require("./sdk-source.json").revision' >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Zilvereyes/wow-addon-sdk
+          ref: ${{ steps.sdk.outputs.revision }}
+          path: .ci/wow-addon-sdk
+          persist-credentials: false
+      - name: Build the extension SDK bundle
+        run: |
+          npm --prefix .ci/wow-addon-sdk ci --ignore-scripts --no-audit --no-fund
+          npm --prefix .ci/wow-addon-sdk run build
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build:sdk -- .ci/wow-addon-sdk
+      # Each editor test runs in the pinned VS Code with a copy of tests/fixtures/editor-addon.
+      - name: Run the editor tests
+        run: |
+          command -v xvfb-run || { sudo apt-get update && sudo apt-get install -y xvfb; }
+          xvfb-run -a npm run test:editor

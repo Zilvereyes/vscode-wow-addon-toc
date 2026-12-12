@@ -1,0 +1,5 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <!-- Libraries of the fixture, loaded before Fixture.lua -->
+    <Script file="Libs\FixtureStub\FixtureStub.lua"/>
+    <Include file="Libs\FixtureConfig\FixtureConfig.xml"/>
+</Ui>

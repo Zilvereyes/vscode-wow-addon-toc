@@ -43,7 +43,7 @@ exports.run = async () => {
     await extension.activate();
     const config = () => vscode.workspace.getConfiguration("zilvereyes.wowToc",folder.uri);
     const set = (key,value) => config().update(key,value,vscode.ConfigurationTarget.Workspace);
-    const tocName = "!~ZilverUI.toc";
+    const tocName = "!~Fixture.toc";
     const toc = path.join(root,tocName);
     const originalToc = await fs.readFile(toc);
     const initialClient = config().get("xmlReferenceClient");

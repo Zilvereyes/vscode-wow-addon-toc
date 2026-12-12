@@ -81,6 +81,8 @@ npm run build:sdk -- ../wow-addon-sdk
 npm test
 ```
 
+The editor tests in `tests/editor.cjs` and `tests/*-editor.cjs` start VS Code with the extension. `npm run test:editor` downloads the pinned VS Code version to `.vscode-test` and runs each test in a new window with a fresh profile and a fresh copy of the made-up AddOn in `tests/fixtures/editor-addon`. Add test names to run only those, such as `npm run test:editor -- check-addon-editor`. Set `WOW_VSCODE_EXECUTABLE` to the path of an installed VS Code to use that instead. On Linux without a display, run it as `xvfb-run -a npm run test:editor`. CI runs these tests on Linux, and a release is not published when one fails.
+
 LuaLS SavedVariables sync uses its own setting, `zilvereyes.wowToc.savedVariablesManifest`. Before `SavedVariables.lua` or `AddOnGlobals.lua` in `Editor/LuaLS` is replaced, the previous version is kept next to it as `<name>.lua.bak`, which replaces the backup of the update before. A `<name>.lua.bak` that is not a backup of a generated file is kept, and the new backup keeps a `<name>.lua.<id>.bak` name instead. Backups named `<name>.lua.<id>.bak`, which version 0.9.0 and earlier left at every update, are not removed by the extension and can be deleted.
 
 ### XML frame names for LuaLS

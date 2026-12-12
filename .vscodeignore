@@ -17,3 +17,4 @@ tslint.json
 tests/
 Open-Preview.ps1
 build-sdk.cjs
+.vscode-test/

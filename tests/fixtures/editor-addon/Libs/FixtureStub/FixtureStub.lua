@@ -1,0 +1,1 @@
+FixtureStub = FixtureStub or { libraries = {} }

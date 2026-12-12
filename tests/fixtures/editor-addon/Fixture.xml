@@ -1,0 +1,9 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <Frame name="FixtureMainFrame">
+        <Layers>
+            <Layer>
+                <FontString name="$parentTitle"/>
+            </Layer>
+        </Layers>
+    </Frame>
+</Ui>

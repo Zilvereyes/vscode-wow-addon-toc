@@ -1,5 +1,5 @@
 // Editor test for the files generated in Editor/LuaLS: SavedVariables.lua and AddOnGlobals.lua.
-// Run it with --extensionTestsPath in a VS Code window whose workspace is a copy of a real add-on.
+// Run it with npm run test:editor, which opens a copy of tests/fixtures/editor-addon.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -21,7 +21,7 @@ exports.run = async () => {
     await vscode.extensions.getExtension("zilvereyes.wow-addon-toc").activate();
     const config = () => vscode.workspace.getConfiguration("zilvereyes.wowToc", folder.uri);
     const set = (key, value) => config().update(key, value, vscode.ConfigurationTarget.Workspace);
-    const tocName = "!~ZilverUI.toc";
+    const tocName = "!~Fixture.toc";
     const toc = path.join(root, tocName);
     const originalToc = await fs.readFile(toc, "utf8");
     const generatedDir = path.join(root, "Editor", "LuaLS");

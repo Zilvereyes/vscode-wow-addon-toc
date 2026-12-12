@@ -130,10 +130,12 @@
   },
   "scripts": {
     "test": "node --test tests/grammar.test.cjs tests/saved-variables.test.cjs tests/theme.test.cjs tests/file-references.test.cjs tests/check-addon.test.cjs tests/reference-scheduler.test.cjs tests/addon-globals.test.cjs tests/addon-dependencies.test.cjs",
+    "test:editor": "node tests/run-editor-tests.cjs",
     "build:sdk": "node build-sdk.cjs",
     "package:vsix": "npm exec --yes --package=@vscode/vsce@4.1.1 -- vsce package --no-dependencies"
   },
   "devDependencies": {
+    "@vscode/test-electron": "3.1.0",
     "vscode-oniguruma": "2.0.1",
     "vscode-textmate": "9.3.0",
     "esbuild": "0.25.12",
