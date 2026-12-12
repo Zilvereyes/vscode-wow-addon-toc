@@ -74,12 +74,24 @@ function createSerialRun(run, { delayMs = 200, onError = () => {} } = {}) {
 const referenceLabels = { include: "Include", script: "Script", toc: "TOC XML", "toc-lua": "TOC Lua" };
 
 /**
+ * True when the two file URIs name the same file the way the platform's file system usually matches names:
+ * ignoring upper/lower case on Windows and macOS, exactly elsewhere. A TOC setting can differ in case from
+ * the file on disk, while events carry the name on disk.
+ */
+function isSameFile(uri, other, platform = process.platform) {
+    if (uri?.scheme !== "file" || other?.scheme !== "file") return false;
+    if (platform === "win32" || platform === "darwin") return uri.fsPath.toLowerCase() === other.fsPath.toLowerCase();
+    return uri.fsPath === other.fsPath;
+}
+
+/**
  * Checks the selected TOC and its XML files when they change, and shows missing and wrong-case files as diagnostics.
- * options: source (diagnostic source name), settings ({ client, textLocale }), sdk, onStatus, delayMs, findProblems.
+ * options: source (diagnostic source name), settings ({ client, textLocale }), sdk, onStatus, delayMs, findProblems,
+ * platform (for tests; how file names are matched).
  */
 function watchXmlReferences(vscode, folder, manifest, output, options) {
     const { source, settings = {}, sdk, onStatus = () => {}, delayMs = 200,
-        findProblems = findFileReferenceProblems } = options;
+        findProblems = findFileReferenceProblems, platform = process.platform } = options;
     const diagnostics = vscode.languages.createDiagnosticCollection("wow-toc-xml-references");
     const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, "**/*"));
     const manifestName = manifest.path.split("/").pop();
@@ -150,7 +162,7 @@ function watchXmlReferences(vscode, folder, manifest, output, options) {
         if (uri.scheme !== "file") return;
         const relative = path.relative(folder.uri.fsPath, uri.fsPath);
         if (!relative || path.isAbsolute(relative) || relative.startsWith(".." + path.sep)) return;
-        if (uri.toString() === manifest.toString() || /\.xml$/i.test(relative)) schedule();
+        if (isSameFile(uri, manifest, platform) || /\.xml$/i.test(relative)) schedule();
     }
 
     const events = [
@@ -170,4 +182,4 @@ function watchXmlReferences(vscode, folder, manifest, output, options) {
     };
 }
 
-module.exports = { createLatestRun, createSerialRun, watchXmlReferences };
+module.exports = { createLatestRun, createSerialRun, isSameFile, watchXmlReferences };

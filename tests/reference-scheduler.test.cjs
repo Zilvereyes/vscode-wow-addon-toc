@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
-const { createLatestRun, createSerialRun, watchXmlReferences } = require("../reference-scheduler.cjs");
+const { createLatestRun, createSerialRun, isSameFile, watchXmlReferences } = require("../reference-scheduler.cjs");
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -217,4 +217,36 @@ test("a stale or failed reference check does not overwrite the latest result", a
     assert.equal(fake.collection.cleared, 1);
     assert.deepEqual(output, ["Demo: read failed"]);
     watch.dispose();
+});
+
+test("files are matched the way the platform's file system matches names", () => {
+    const uri = file => ({ scheme: "file", fsPath: file });
+    const toc = uri(path.join("/addon", "MyAddon.toc"));
+    for (const platform of ["win32", "darwin"]) {
+        assert.equal(isSameFile(uri(path.join("/addon", "myaddon.TOC")), toc, platform), true, platform);
+    }
+    assert.equal(isSameFile(uri(path.join("/addon", "myaddon.toc")), toc, "linux"), false);
+    assert.equal(isSameFile(uri(path.join("/addon", "MyAddon.toc")), toc, "linux"), true);
+    assert.equal(isSameFile(uri(path.join("/addon", "Other.toc")), toc, "win32"), false);
+    assert.equal(isSameFile({ scheme: "untitled", fsPath: toc.fsPath }, toc, "win32"), false);
+});
+
+test("a TOC event whose upper/lower case differs from the setting starts a check where names ignore case", async () => {
+    for (const [platform, expected] of [["win32", 2], ["linux", 1]]) {
+        const fake = fakeVscode();
+        const root = path.resolve("/addon");
+        const folder = { name: "Demo", uri: fake.uri(root) };
+        // The setting says demo.toc; the file on disk, and so the events, say Demo.toc.
+        const manifest = fake.uri(path.join(root, "demo.toc"));
+        let calls = 0;
+        const watch = watchXmlReferences(fake.vscode, folder, manifest, { appendLine() {} }, {
+            source: "Test", sdk: "sdk", delayMs: 5, platform,
+            findProblems: async () => (++calls, { missingByFile: [], parserErrors: [] }),
+        });
+        await until(() => calls === 1, "first check");
+        fake.listeners.change[0](fake.uri(path.join(root, "Demo.toc")));
+        await wait(40);
+        assert.equal(calls, expected, platform);
+        watch.dispose();
+    }
 });

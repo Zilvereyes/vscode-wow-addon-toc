@@ -41,6 +41,15 @@ exports.run = async () => {
         await waitFor(async () => /CurrentGlobal = nil/.test(await read(savedFile)), "the stale SavedVariables file is refreshed");
         assert.doesNotMatch(await read(savedFile), /StaleGlobal/);
         assert.deepEqual(await fs.readFile(path.join(generatedDir, (await backups("SavedVariables.lua"))[0])), previous);
+        if (process.platform === "win32" || process.platform === "darwin") {
+            // A setting whose upper/lower case differs from the file still follows edits to the TOC.
+            await set("savedVariablesManifest", tocName.toUpperCase());
+            // Let the update that the settings change starts finish, so only the TOC edit below can add the name.
+            await new Promise(resolve => setTimeout(resolve, 1500));
+            await fs.writeFile(toc, originalToc + "\r\n## SavedVariables: CaseGlobal\r\n");
+            await waitFor(async () => /CaseGlobal = nil/.test(await read(savedFile)), "a TOC edit updates SavedVariables.lua");
+            await set("savedVariablesManifest", tocName);
+        }
 
         // AddOn globals: XML frames of the selected client appear, with $parent names.
         await fs.writeFile(path.join(root, "GlobalsCheck.xml"), ui(
