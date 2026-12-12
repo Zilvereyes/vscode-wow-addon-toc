@@ -6,7 +6,7 @@ const { readSavedVariablesManifest } = require("./saved-variables-file.cjs");
 const { syncGeneratedFile } = require("./editor-file.cjs");
 const addonGlobals = require("./addon-globals.cjs");
 
-const { createSerialRun, watchXmlReferences } = require("./reference-scheduler.cjs");
+const { createSerialRun, isSameFile, watchXmlReferences } = require("./reference-scheduler.cjs");
 const { registerAddonCheck } = require("./check-addon.cjs");
 
 const setting = "zilvereyes.wowToc.savedVariablesManifest";
@@ -116,12 +116,14 @@ function activate(context) {
     function watch(folder) {
         const manifest = selectedManifest(folder, output);
         if (!manifest) return;
-        const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, "*.toc"));
+        // All root files are watched and the TOC is matched here, because file watcher globs match
+        // case-sensitively on Linux, and the setting can differ in case from the file on Windows and macOS.
+        const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, "*"));
         const runner = createSerialRun(() => updateEditorGlobals(folder, manifest, output),
             { onError: error => output.appendLine(folder.name + ": " + error.message) });
 
         function schedule(uri) {
-            if (uri && uri.toString() !== manifest.toString()) return;
+            if (uri && !isSameFile(uri, manifest)) return;
             runner.schedule();
         }
 
