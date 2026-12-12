@@ -192,40 +192,19 @@ function readSavedVariablesFile(rootPath) {
     return readGeneratedFile(rootPath, savedVariablesFilename);
 }
 
-const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
-// True for the name of a backup that replaceGeneratedFile writes for filename: <filename>.<uuid>.bak.
-function isBackupName(name, filename) {
-    const prefix = filename + ".";
-    return name.startsWith(prefix) && name.endsWith(".bak") &&
-        uuidPattern.test(name.slice(prefix.length, -".bak".length));
-}
-
-// Removes the earlier backups of the file, so that only the newest one is kept. Only regular files with
-// the backup name are removed. Node has no call that removes a file relative to an open folder, so the
-// folder and the file are checked again right before each removal, as before the final rename; a folder
-// swapped for a link is not followed. A backup that cannot be removed safely is left; the file itself has
-// already been written.
-async function removeOlderBackups(rootPath, layout, keep) {
-    let names;
+// Moves the new backup to <filename>.bak, which replaces the backup of an earlier update, so one backup is kept.
+// Nothing is removed by path: the rename acts only where the backup that was just written with a unique name
+// is found, so a folder swapped for a link cannot make it touch another file. When the move cannot be done,
+// the backup keeps its unique name.
+async function keepAsOnlyBackup(rootPath, layout, backup) {
     try {
-        names = await fs.readdir(layout.library);
+        const current = await refreshedLayout(rootPath, layout.root, layout.filename);
+        if (current.library !== layout.library) return backup;
+        const fixed = current.target + ".bak";
+        await fs.rename(backup, fixed);
+        return fixed;
     } catch {
-        return;
-    }
-    for (const name of names) {
-        if (!isBackupName(name, layout.filename) || path.join(layout.library, name) === keep) continue;
-        try {
-            const current = await refreshedLayout(rootPath, layout.root, layout.filename);
-            if (current.library !== layout.library) return;
-            const file = path.join(current.library, name);
-            const item = await fs.lstat(file);
-            if (!item.isFile() || !isInside(current.library, await fs.realpath(file))) continue;
-            await fs.unlink(file);
-        } catch (error) {
-            // An unsafe or changed folder stops the cleanup; a single file that went away does not.
-            if (error.code !== "ENOENT") return;
-        }
+        return backup;
     }
 }
 
@@ -233,7 +212,7 @@ async function removeOlderBackups(rootPath, layout, keep) {
  * Replaces the generated file when it still holds expectedBytes (undefined: when it does not exist yet).
  * beforeReplace runs before the backup is written and again right before the rename; it throws to cancel,
  * for example when an editor holds unsaved changes to the file.
- * The previous file is kept as <filename>.<uuid>.bak next to it, and earlier backups of the file are removed.
+ * The previous file is kept as <filename>.bak next to it, replacing the backup of an earlier update.
  */
 async function replaceGeneratedFile(rootPath, filename, expectedBytes, replacementBytes, { beforeReplace } = {}) {
     const initial = await prepareLayout(rootPath, checkFilename(filename));
@@ -262,8 +241,7 @@ async function replaceGeneratedFile(rootPath, filename, expectedBytes, replaceme
         await fs.rename(staged, finalLayout.target);
         const completed = await readTarget(finalLayout);
         if (!completed || !Buffer.from(completed.bytes).equals(Buffer.from(replacementBytes))) throw changedFile();
-        if (backup) await removeOlderBackups(rootPath, finalLayout, backup);
-        return { path: finalLayout.target, backup };
+        return { path: finalLayout.target, backup: backup && await keepAsOnlyBackup(rootPath, finalLayout, backup) };
     } finally {
         try {
             await fs.unlink(staged);

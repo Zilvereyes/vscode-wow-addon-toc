@@ -69,42 +69,44 @@ test("repeated replacements keep only the backup of the previous file", async t 
     for (let index = 1; index < versions.length; index++) {
         replaced = await replaceSavedVariablesFile(root, versions[index - 1], versions[index]);
     }
-    const own = (await fs.readdir(library)).filter(name => /^SavedVariables\.lua\.[0-9a-f-]{36}\.bak$/.test(name));
-    assert.deepEqual(own, [path.basename(replaced.backup)]);
+    const own = (await fs.readdir(library)).filter(name => name.startsWith("SavedVariables.lua.") && name.endsWith(".bak"));
+    assert.deepEqual(own.sort(), ["SavedVariables.lua.bak", "SavedVariables.lua.mine.bak"]);
+    assert.equal(replaced.backup, path.join(await fs.realpath(library), "SavedVariables.lua.bak"));
     assert.deepEqual(await fs.readFile(replaced.backup), versions[2]);
     assert.equal(await fs.readFile(path.join(library, other), "utf8"), "other");
     assert.equal(await fs.readFile(path.join(library, "SavedVariables.lua.mine.bak"), "utf8"), "mine");
 });
 
-test("old backups are not removed through a folder swapped for a link during cleanup", async t => {
+test("the backup is not moved through a folder swapped for a link", async t => {
     const { root, outside } = await workspace(t);
     const library = path.join(root, "Editor", "LuaLS");
     const moved = path.join(root, "Moved");
-    const versions = [1, 2, 3].map(number => Buffer.from(generatedHeader + "Version" + number + " = nil\n"));
+    const versions = [1, 2].map(number => Buffer.from(generatedHeader + "Version" + number + " = nil\n"));
     await replaceSavedVariablesFile(root, undefined, versions[0]);
-    const { backup } = await replaceSavedVariablesFile(root, versions[0], versions[1]);
-    // A file outside the workspace with the name of the old backup.
-    const external = path.join(outside, path.basename(backup));
+    // A file outside the workspace with the name of the kept backup.
+    const external = path.join(outside, "SavedVariables.lua.bak");
     await fs.writeFile(external, "outside");
 
-    // The swap happens after the cleanup lists the folder and before it removes anything.
-    const readdir = fs.readdir;
+    // The swap happens after the folder is checked and before the backup is moved.
+    const rename = fs.rename;
     let swapped;
-    fs.readdir = async (...args) => {
-        const names = await readdir(...args);
-        if (swapped === undefined && path.resolve(String(args[0])) === path.resolve(library)) {
-            await fs.rename(library, moved);
+    fs.rename = async (from, to) => {
+        if (swapped === undefined && String(to).endsWith("SavedVariables.lua.bak")) {
+            await rename(library, moved);
             swapped = await linkOrSkip(t, outside, library, process.platform === "win32" ? "junction" : "dir");
         }
-        return names;
+        return rename(from, to);
     };
+    let result;
     try {
-        await replaceSavedVariablesFile(root, versions[1], versions[2]);
+        result = await replaceSavedVariablesFile(root, versions[0], versions[1]);
     } finally {
-        fs.readdir = readdir;
+        fs.rename = rename;
     }
     if (!swapped) return;
     assert.equal(await fs.readFile(external, "utf8"), "outside");
+    // The backup keeps its unique name in the folder where it was written.
+    assert.deepEqual(await fs.readFile(path.join(moved, path.basename(result.backup))), versions[0]);
 });
 
 test("generated file writes reject linked parents and targets", async t => {

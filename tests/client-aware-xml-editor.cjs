@@ -96,7 +96,7 @@ exports.run = async () => {
         await waitFor(async () => /CurrentGlobal = nil/.test(await fs.readFile(generatedFile, "utf8")),
             "a generated SavedVariables file with CRLF is refreshed");
         assert.doesNotMatch(await fs.readFile(generatedFile, "utf8"), /StaleGlobal/);
-        const backups = (await fs.readdir(generatedDir)).filter(name => /^SavedVariables\.lua\..+\.bak$/.test(name));
+        const backups = (await fs.readdir(generatedDir)).filter(name => /^SavedVariables\.lua\.(?:.+\.)?bak$/.test(name));
         assert.equal(backups.length, 1);
         assert.deepEqual(await fs.readFile(path.join(generatedDir, backups[0])), previous);
         await set("savedVariablesManifest", initialSavedVariables);
