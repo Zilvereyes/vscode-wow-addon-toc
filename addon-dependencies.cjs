@@ -68,10 +68,10 @@ function dependencyNames({ required = [], optional = [] } = {}, ownName, notes) 
  * names: { required, optional } from the TOC; settings: { client } selects each dependency's TOC.
  * Returns { found: [{ name, folder, manifest, required }], missing: [name], notes }.
  * A missing optional dependency is normal and is not noted. manifest is undefined when the folder has no
- * TOC for the client.
+ * TOC for the client. options.checkTime, if given, runs after each folder access and can throw to stop.
  */
 async function findAddonDependencies(directory, names, settings = {}, options = {}) {
-    const { signal, isCancelled = () => false } = options;
+    const { signal, isCancelled = () => false, checkTime = () => {} } = options;
     const notes = [];
     const found = [];
     const missing = [];
@@ -81,6 +81,7 @@ async function findAddonDependencies(directory, names, settings = {}, options = 
     checkCancellation(signal, isCancelled);
     const parent = path.dirname(absolute);
     const siblings = await listNames(parent);
+    checkTime();
     if (!siblings) notes.push("The folder that holds the AddOn cannot be listed, so no dependency was found.");
     const suffixes = clientTocSuffixes(settings.client);
     for (const dependency of list) {
@@ -88,6 +89,7 @@ async function findAddonDependencies(directory, names, settings = {}, options = 
         const match = siblings ? pickName(siblings, dependency.name) : {};
         const folder = match.name && path.join(parent, match.name);
         const stat = folder && await fs.stat(folder).catch(() => undefined);
+        checkTime();
         if (!stat?.isDirectory()) {
             if (!dependency.required) continue;
             missing.push(dependency.name);
@@ -99,6 +101,7 @@ async function findAddonDependencies(directory, names, settings = {}, options = 
             continue;
         }
         const files = await listNames(folder) ?? [];
+        checkTime();
         let manifest;
         // Installed AddOns also use "-" before the suffix, such as Lib-Classic.toc.
         const bases = suffixes.flatMap(suffix => [match.name + "_" + suffix, match.name + "-" + suffix]);
@@ -119,9 +122,10 @@ const decoder = new TextDecoder("utf-8", { fatal: true });
 
 // Reads at most maxBytes of the file and refuses a larger one, also when it grows while it is read. A path
 // that is not a regular file, such as a named pipe, is refused before it is opened, and opened without
-// waiting in case it is swapped for one; checkTime runs between reads.
+// waiting in case it is swapped for one; checkTime runs after the check and between reads.
 async function readTocText(file, manifestName, maxBytes, checkTime) {
     if (!(await fs.stat(file)).isFile()) throw new Error(manifestName + " is not a file.");
+    checkTime();
     const handle = await fs.open(file, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
     try {
         if (!(await handle.stat()).isFile()) throw new Error(manifestName + " is not a file.");
@@ -150,11 +154,14 @@ async function readTocText(file, manifestName, maxBytes, checkTime) {
 async function readAddonDependencies(directory, manifestName, sdk, settings = {}, options = {}) {
     const limits = { ...defaultSecurityLimits, ...options.limits };
     const started = Date.now();
-    const checkTime = () => {
-        checkCancellation(options.signal, options.isCancelled ?? (() => false));
+    const checkDeadline = () => {
         if (Date.now() - started >= limits.maxElapsedMs) {
             throw new Error("Dependency lookup stopped after " + limits.maxElapsedMs + " ms.");
         }
+    };
+    const checkTime = () => {
+        checkCancellation(options.signal, options.isCancelled ?? (() => false));
+        checkDeadline();
     };
     const file = path.join(directory, manifestName);
     // One TOC is read, so the total-byte limit bounds it as well.
@@ -173,7 +180,8 @@ async function readAddonDependencies(directory, manifestName, sdk, settings = {}
         limits.maxParserItems) throw tooManyEntries();
     if (diagnostics.some(issue => issue.severity === "error")) throw new Error(manifestName + " contains errors.");
     return findAddonDependencies(directory,
-        { required: metadata.dependencies, optional: metadata.optionalDependencies }, settings, options);
+        { required: metadata.dependencies, optional: metadata.optionalDependencies }, settings,
+        { ...options, checkTime: checkDeadline });
 }
 
 module.exports = { findAddonDependencies, maxDependencies, readAddonDependencies };

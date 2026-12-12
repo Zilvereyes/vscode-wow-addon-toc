@@ -133,6 +133,22 @@ test("stops when parsing the TOC used up the time limit", async t => {
         /Dependency lookup stopped after 30 ms\./);
 });
 
+test("stops when looking up the dependency folders used up the time limit", async t => {
+    const root = await addons(t, { "Demo/Demo.toc": "## Dependencies: Lib\n", "Lib/Lib.toc": "## Title: Lib\n" });
+    // A slow folder listing, as on a network drive.
+    const readdir = fs.readdir;
+    fs.readdir = async (...args) => {
+        await new Promise(resolve => setTimeout(resolve, 60));
+        return readdir(...args);
+    };
+    try {
+        await assert.rejects(readAddonDependencies(path.join(root, "Demo"), "Demo.toc", sdk, {}, { limits: { maxElapsedMs: 30 } }),
+            /Dependency lookup stopped after 30 ms\./);
+    } finally {
+        fs.readdir = readdir;
+    }
+});
+
 test("refuses a named pipe as the TOC without waiting for a writer", { skip: process.platform === "win32" }, async t => {
     const root = await addons(t, { "Lib/Lib.toc": "## Title: Lib\n" });
     await fs.mkdir(path.join(root, "Demo"));
