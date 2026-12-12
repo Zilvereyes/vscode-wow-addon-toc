@@ -192,37 +192,39 @@ function readSavedVariablesFile(rootPath) {
     return readGeneratedFile(rootPath, savedVariablesFilename);
 }
 
-// The name of a backup that replaceGeneratedFile writes for filename.
-function backupPattern(filename) {
-    return new RegExp("^" + filename.replace(/\./g, "\\.") +
-        "\\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.bak$");
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+// True for the name of a backup that replaceGeneratedFile writes for filename: <filename>.<uuid>.bak.
+function isBackupName(name, filename) {
+    const prefix = filename + ".";
+    return name.startsWith(prefix) && name.endsWith(".bak") &&
+        uuidPattern.test(name.slice(prefix.length, -".bak".length));
 }
 
 // Removes the earlier backups of the file, so that only the newest one is kept. Only regular files with
-// the backup name are removed, and only from the checked folder. A backup that cannot be removed is left;
-// the file itself has already been written.
+// the backup name are removed. Node has no call that removes a file relative to an open folder, so the
+// folder and the file are checked again right before each removal, as before the final rename; a folder
+// swapped for a link is not followed. A backup that cannot be removed safely is left; the file itself has
+// already been written.
 async function removeOlderBackups(rootPath, layout, keep) {
-    let current;
-    try {
-        current = await refreshedLayout(rootPath, layout.root, layout.filename);
-    } catch {
-        return;
-    }
-    if (current.library !== layout.library) return;
-    const pattern = backupPattern(layout.filename);
     let names;
     try {
-        names = await fs.readdir(current.library);
+        names = await fs.readdir(layout.library);
     } catch {
         return;
     }
     for (const name of names) {
-        const file = path.join(current.library, name);
-        if (!pattern.test(name) || file === keep) continue;
+        if (!isBackupName(name, layout.filename) || path.join(layout.library, name) === keep) continue;
         try {
-            if ((await fs.lstat(file)).isFile()) await fs.unlink(file);
-        } catch {
-            // Left for a later update.
+            const current = await refreshedLayout(rootPath, layout.root, layout.filename);
+            if (current.library !== layout.library) return;
+            const file = path.join(current.library, name);
+            const item = await fs.lstat(file);
+            if (!item.isFile() || !isInside(current.library, await fs.realpath(file))) continue;
+            await fs.unlink(file);
+        } catch (error) {
+            // An unsafe or changed folder stops the cleanup; a single file that went away does not.
+            if (error.code !== "ENOENT") return;
         }
     }
 }

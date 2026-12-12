@@ -76,6 +76,37 @@ test("repeated replacements keep only the backup of the previous file", async t 
     assert.equal(await fs.readFile(path.join(library, "SavedVariables.lua.mine.bak"), "utf8"), "mine");
 });
 
+test("old backups are not removed through a folder swapped for a link during cleanup", async t => {
+    const { root, outside } = await workspace(t);
+    const library = path.join(root, "Editor", "LuaLS");
+    const moved = path.join(root, "Moved");
+    const versions = [1, 2, 3].map(number => Buffer.from(generatedHeader + "Version" + number + " = nil\n"));
+    await replaceSavedVariablesFile(root, undefined, versions[0]);
+    const { backup } = await replaceSavedVariablesFile(root, versions[0], versions[1]);
+    // A file outside the workspace with the name of the old backup.
+    const external = path.join(outside, path.basename(backup));
+    await fs.writeFile(external, "outside");
+
+    // The swap happens after the cleanup lists the folder and before it removes anything.
+    const readdir = fs.readdir;
+    let swapped;
+    fs.readdir = async (...args) => {
+        const names = await readdir(...args);
+        if (swapped === undefined && path.resolve(String(args[0])) === path.resolve(library)) {
+            await fs.rename(library, moved);
+            swapped = await linkOrSkip(t, outside, library, process.platform === "win32" ? "junction" : "dir");
+        }
+        return names;
+    };
+    try {
+        await replaceSavedVariablesFile(root, versions[1], versions[2]);
+    } finally {
+        fs.readdir = readdir;
+    }
+    if (!swapped) return;
+    assert.equal(await fs.readFile(external, "utf8"), "outside");
+});
+
 test("generated file writes reject linked parents and targets", async t => {
     const payload = Buffer.from(generatedHeader + "Outside = nil\n");
     for (const linkedPart of ["Editor", "LuaLS", "SavedVariables.lua"]) {
