@@ -56,6 +56,26 @@ test("generated file creation and replacement stay in a regular workspace direct
     assert.deepEqual(await fs.readFile(replaced.backup), first);
 });
 
+test("repeated replacements keep only the backup of the previous file", async t => {
+    const { root } = await workspace(t);
+    const library = path.join(root, "Editor", "LuaLS");
+    const versions = [1, 2, 3, 4].map(number => Buffer.from(generatedHeader + "Version" + number + " = nil\n"));
+    await replaceSavedVariablesFile(root, undefined, versions[0]);
+    // Files that are not this file's own backups are left alone.
+    const other = "AddOnGlobals.lua.0b7c6f3e-2f4d-4a8e-9b1c-5d6e7f8a9b0c.bak";
+    await fs.writeFile(path.join(library, other), "other");
+    await fs.writeFile(path.join(library, "SavedVariables.lua.mine.bak"), "mine");
+    let replaced;
+    for (let index = 1; index < versions.length; index++) {
+        replaced = await replaceSavedVariablesFile(root, versions[index - 1], versions[index]);
+    }
+    const own = (await fs.readdir(library)).filter(name => /^SavedVariables\.lua\.[0-9a-f-]{36}\.bak$/.test(name));
+    assert.deepEqual(own, [path.basename(replaced.backup)]);
+    assert.deepEqual(await fs.readFile(replaced.backup), versions[2]);
+    assert.equal(await fs.readFile(path.join(library, other), "utf8"), "other");
+    assert.equal(await fs.readFile(path.join(library, "SavedVariables.lua.mine.bak"), "utf8"), "mine");
+});
+
 test("generated file writes reject linked parents and targets", async t => {
     const payload = Buffer.from(generatedHeader + "Outside = nil\n");
     for (const linkedPart of ["Editor", "LuaLS", "SavedVariables.lua"]) {

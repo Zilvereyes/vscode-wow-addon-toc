@@ -192,10 +192,46 @@ function readSavedVariablesFile(rootPath) {
     return readGeneratedFile(rootPath, savedVariablesFilename);
 }
 
+// The name of a backup that replaceGeneratedFile writes for filename.
+function backupPattern(filename) {
+    return new RegExp("^" + filename.replace(/\./g, "\\.") +
+        "\\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.bak$");
+}
+
+// Removes the earlier backups of the file, so that only the newest one is kept. Only regular files with
+// the backup name are removed, and only from the checked folder. A backup that cannot be removed is left;
+// the file itself has already been written.
+async function removeOlderBackups(rootPath, layout, keep) {
+    let current;
+    try {
+        current = await refreshedLayout(rootPath, layout.root, layout.filename);
+    } catch {
+        return;
+    }
+    if (current.library !== layout.library) return;
+    const pattern = backupPattern(layout.filename);
+    let names;
+    try {
+        names = await fs.readdir(current.library);
+    } catch {
+        return;
+    }
+    for (const name of names) {
+        const file = path.join(current.library, name);
+        if (!pattern.test(name) || file === keep) continue;
+        try {
+            if ((await fs.lstat(file)).isFile()) await fs.unlink(file);
+        } catch {
+            // Left for a later update.
+        }
+    }
+}
+
 /**
  * Replaces the generated file when it still holds expectedBytes (undefined: when it does not exist yet).
  * beforeReplace runs before the backup is written and again right before the rename; it throws to cancel,
  * for example when an editor holds unsaved changes to the file.
+ * The previous file is kept as <filename>.<uuid>.bak next to it, and earlier backups of the file are removed.
  */
 async function replaceGeneratedFile(rootPath, filename, expectedBytes, replacementBytes, { beforeReplace } = {}) {
     const initial = await prepareLayout(rootPath, checkFilename(filename));
@@ -224,6 +260,7 @@ async function replaceGeneratedFile(rootPath, filename, expectedBytes, replaceme
         await fs.rename(staged, finalLayout.target);
         const completed = await readTarget(finalLayout);
         if (!completed || !Buffer.from(completed.bytes).equals(Buffer.from(replacementBytes))) throw changedFile();
+        if (backup) await removeOlderBackups(rootPath, finalLayout, backup);
         return { path: finalLayout.target, backup };
     } finally {
         try {

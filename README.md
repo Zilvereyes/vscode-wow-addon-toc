@@ -81,7 +81,7 @@ npm run build:sdk -- ../wow-addon-sdk
 npm test
 ```
 
-LuaLS SavedVariables sync uses its own setting, `zilvereyes.wowToc.savedVariablesManifest`.
+LuaLS SavedVariables sync uses its own setting, `zilvereyes.wowToc.savedVariablesManifest`. Before `SavedVariables.lua` or `AddOnGlobals.lua` in `Editor/LuaLS` is replaced, the previous version is kept next to it as `<name>.lua.<id>.bak`. Only the newest backup of each file is kept; earlier ones are removed.
 
 ### XML frame names for LuaLS
 
