@@ -1,3 +1,4 @@
+const { constants } = require("node:fs");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { clientTocSuffixes } = require("./toc-client.cjs");
@@ -116,15 +117,19 @@ async function findAddonDependencies(directory, names, settings = {}, options = 
 // Invalid UTF-8 is refused rather than replaced, as the reference check refuses it.
 const decoder = new TextDecoder("utf-8", { fatal: true });
 
-// Reads at most maxBytes of the file and refuses a larger one, also when it grows while it is read.
-async function readTocText(file, manifestName, maxBytes) {
-    const handle = await fs.open(file, "r");
+// Reads at most maxBytes of the file and refuses a larger one, also when it grows while it is read. A path
+// that is not a regular file, such as a named pipe, is refused before it is opened, and opened without
+// waiting in case it is swapped for one; checkTime runs between reads.
+async function readTocText(file, manifestName, maxBytes, checkTime) {
+    if (!(await fs.stat(file)).isFile()) throw new Error(manifestName + " is not a file.");
+    const handle = await fs.open(file, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
     try {
         if (!(await handle.stat()).isFile()) throw new Error(manifestName + " is not a file.");
         const chunks = [];
         let length = 0;
         const buffer = Buffer.alloc(64 * 1024);
         for (;;) {
+            checkTime();
             const { bytesRead } = await handle.read(buffer, 0, Math.min(buffer.length, maxBytes - length + 1), null);
             if (!bytesRead) break;
             length += bytesRead;
@@ -144,14 +149,23 @@ async function readTocText(file, manifestName, maxBytes) {
  */
 async function readAddonDependencies(directory, manifestName, sdk, settings = {}, options = {}) {
     const limits = { ...defaultSecurityLimits, ...options.limits };
+    const started = Date.now();
+    const checkTime = () => {
+        checkCancellation(options.signal, options.isCancelled ?? (() => false));
+        if (Date.now() - started >= limits.maxElapsedMs) {
+            throw new Error("Dependency lookup stopped after " + limits.maxElapsedMs + " ms.");
+        }
+    };
     const file = path.join(directory, manifestName);
-    const text = await readTocText(file, manifestName, limits.maxFileBytes);
+    // One TOC is read, so the total-byte limit bounds it as well.
+    const text = await readTocText(file, manifestName, Math.min(limits.maxFileBytes, limits.maxTotalBytes), checkTime);
     // Bound the parser's input before it runs, because it builds its whole output at once.
     if (countLines(text) > limits.maxTocLines) {
         throw new Error(manifestName + " has more than " + limits.maxTocLines + " lines.");
     }
     const tooManyEntries = () => new Error(manifestName + " has more than " + limits.maxParserItems + " entries.");
     if (estimateTocItems(text) > limits.maxParserItems) throw tooManyEntries();
+    checkTime();
     const { metadata, diagnostics } = sdk.parseToc(text, file);
     if (diagnostics.length + metadata.fileEntries.length + metadata.savedVariableDeclarations.length >
         limits.maxParserItems) throw tooManyEntries();

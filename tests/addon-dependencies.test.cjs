@@ -114,7 +114,18 @@ test("reads the TOC under the reference check's limits and decoding", async t =>
         /Demo\.toc has more than 2 lines\./);
     await assert.rejects(readAddonDependencies(demo, "Demo.toc", sdk, {}, { limits: { maxParserItems: 1 } }),
         /Demo\.toc has more than 1 entries\./);
+    await assert.rejects(readAddonDependencies(demo, "Demo.toc", sdk, {}, { limits: { maxTotalBytes: 20 } }),
+        /Demo\.toc is larger than 20 bytes\./);
+    await assert.rejects(readAddonDependencies(demo, "Demo.toc", sdk, {}, { limits: { maxElapsedMs: 0 } }),
+        /Dependency lookup stopped after 0 ms\./);
     assert.deepEqual(names(await readAddonDependencies(demo, "Demo.toc", sdk)), [["Lib", "Lib.toc", true]]);
+});
+
+test("refuses a named pipe as the TOC without waiting for a writer", { skip: process.platform === "win32" }, async t => {
+    const root = await addons(t, { "Lib/Lib.toc": "## Title: Lib\n" });
+    await fs.mkdir(path.join(root, "Demo"));
+    require("node:child_process").execFileSync("mkfifo", [path.join(root, "Demo", "Demo.toc")]);
+    await assert.rejects(readAddonDependencies(path.join(root, "Demo"), "Demo.toc", sdk), /Demo\.toc is not a file\./);
 });
 
 test("refuses a TOC with errors", async t => {
