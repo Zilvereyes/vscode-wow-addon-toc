@@ -30,12 +30,12 @@ async function showEvidence(phase, data) {
 exports.run = async () => {
     const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
     const expectedRoot = process.env.WOW_TOC_XML_TEST_FIXTURE;
-    assert.ok(expectedRoot, "Specify the disposable ZilverUI fixture");
-    assert.equal(await fs.realpath(root), await fs.realpath(expectedRoot), "Use the disposable ZilverUI fixture");
+    assert.ok(expectedRoot, "Specify the copy of the editor fixture");
+    assert.equal(await fs.realpath(root), await fs.realpath(expectedRoot), "Use the copy of the editor fixture");
     const extension = vscode.extensions.getExtension("zilvereyes.wow-addon-toc");
     await extension.activate();
     const xml = vscode.Uri.file(path.join(root, "Embeds.xml"));
-    const manifest = path.join(root, "!~ZilverUI.toc");
+    const manifest = path.join(root, "!~Fixture.toc");
     const document = await vscode.workspace.openTextDocument(xml);
     let editor = await vscode.window.showTextDocument(document);
     const original = await fs.readFile(xml.fsPath, "utf8");
@@ -99,7 +99,7 @@ exports.run = async () => {
     await fs.writeFile(path.join(root, missingInclude), '<Ui xmlns="http://www.blizzard.com/wow/ui/"/>\n');
     const remaining = await waitFor(() => getWarnings(1), "Include warning to clear after creating its file");
     assert.equal(remaining[0].message, "Missing Script file: " + missingScript);
-    await fs.writeFile(path.join(root, missingScript), "-- ZilverUI pilot fixture\n");
+    await fs.writeFile(path.join(root, missingScript), "-- editor fixture\n");
     await waitFor(() => getWarnings(0), "Script warning to clear after creating its file");
     await showEvidence("after", { ...context, warnings: warningList(xml), remainingAfterInclude: remaining[0].message });
 
@@ -118,7 +118,7 @@ exports.run = async () => {
     assert.ok(await vscode.workspace.applyEdit(valid));
     assert.ok(await document.save());
     await waitFor(() => getWarnings(1), "Script warning to return when XML is valid again");
-    await fs.writeFile(path.join(root, missingScript), "-- ZilverUI pilot fixture\n");
+    await fs.writeFile(path.join(root, missingScript), "-- editor fixture\n");
     await waitFor(() => getWarnings(0), "all pilot warnings to clear");
     await showEvidence("complete", { ...context, warnings: warningList(xml), malformedRecovery: true,
         unknownConditionSuppressed: true, encodedRangeVerified: true, deletionRevalidated: true });

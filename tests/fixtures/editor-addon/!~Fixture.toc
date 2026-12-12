@@ -1,0 +1,8 @@
+## Interface: 11507, 120000
+## Title: Editor Test Fixture
+## Notes: A made-up AddOn that the editor tests copy and change.
+## SavedVariables: FixtureDB, FixtureOrderDB
+
+Embeds.xml
+Fixture.lua
+Fixture.xml

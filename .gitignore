@@ -3,3 +3,4 @@ tools
 *.vsix
 node_modules/
 dist/
+.vscode-test/

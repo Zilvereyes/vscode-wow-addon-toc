@@ -27,8 +27,8 @@ exports.run = async () => {
         const extension = vscode.extensions.getExtension("zilvereyes.wow-addon-toc");
         assert.ok(extension);
         await extension.activate();
-        const toc = vscode.Uri.joinPath(folder.uri, "!~ZilverUI.toc");
-        const lua = vscode.Uri.joinPath(folder.uri, "ZilverUI.lua");
+        const toc = vscode.Uri.joinPath(folder.uri, "!~Fixture.toc");
+        const lua = vscode.Uri.joinPath(folder.uri, "Fixture.lua");
         const embeds = vscode.Uri.joinPath(folder.uri, "Embeds.xml");
         const config = () => vscode.workspace.getConfiguration("zilvereyes.wowToc", folder.uri);
         const setClient = name => config().update("xmlReferenceClient", name, vscode.ConfigurationTarget.Workspace);
@@ -47,18 +47,18 @@ exports.run = async () => {
         const report = await reportFrom(toc);
         const initial = report.getText();
         assert.match(initial, /Client +classic-era/);
-        assert.match(initial, /\bZUI +\[account\]/);
-        assert.match(initial, /\bLoadingOrderSavedVar +\[account\]/);
+        assert.match(initial, /\bFixtureDB +\[account\]/);
+        assert.match(initial, /\bFixtureOrderDB +\[account\]/);
         const embedsIndex = initial.indexOf("Embeds.xml  [TOC XML, found]");
-        const libIndex = initial.indexOf("LibStub.lua  [Script, found]");
-        const luaIndex = initial.indexOf("ZilverUI.lua  [TOC Lua, found]");
+        const libIndex = initial.indexOf("FixtureStub.lua  [Script, found]");
+        const luaIndex = initial.indexOf("Fixture.lua  [TOC Lua, found]");
         assert.ok(embedsIndex >= 0 && embedsIndex < libIndex && libIndex < luaIndex, initial);
         const links = () => vscode.commands.executeCommand("vscode.executeLinkProvider", report.uri);
         const reportLinks = await waitFor(async () => {
             const found = await links();
             return found?.length > 4 && found;
         }, "active file and location links");
-        const savedLink = reportLinks.find(link => report.getText(link.range) === "ZUI");
+        const savedLink = reportLinks.find(link => report.getText(link.range) === "FixtureDB");
         const fileLink = reportLinks.find(link => report.getText(link.range) === "Embeds.xml");
         const nestedLink = reportLinks.find(link => report.getText(link.range) === "Embeds.xml:3");
         assert.ok(savedLink?.target?.fragment.match(/^L\d+,\d+$/));
@@ -95,7 +95,7 @@ exports.run = async () => {
         const bidiFile = vscode.Uri.joinPath(folder.uri, bidiMarker);
         try {
             await fs.writeFile(bidiFile.fsPath, "return\n");
-            await fs.appendFile(toc.fsPath, "\n" + marker + "\n" + bidiMarker + "\nzilverui.LUA\n");
+            await fs.appendFile(toc.fsPath, "\n" + marker + "\n" + bidiMarker + "\nfixture.LUA\n");
             const era = await reportFrom(report);
             assert.equal(era.uri.toString(), report.uri.toString());
             const warning = "CheckAddonClassicMissing.lua  [TOC Lua, missing]";
@@ -106,10 +106,10 @@ exports.run = async () => {
                 .find(link => era.getText(link.range) === "Bidirectional\\u202ERow.lua"), "escaped bidi filename link");
             assert.equal(bidiLink.target.fsPath, bidiFile.fsPath);
             evidence.classicMissing = era.getText().split("\n").find(row => row.includes(warning));
-            assert.match(era.getText(), /ZilverUI\.lua +\[TOC Lua, wrong case, written zilverui\.LUA\]/);
+            assert.match(era.getText(), /Fixture\.lua +\[TOC Lua, wrong case, written fixture\.LUA\]/);
             const wrongCase = await waitFor(() => vscode.languages.getDiagnostics(toc)
                 .find(item => item.code === "WOWTOC003"), "wrong-case diagnostic");
-            assert.equal(wrongCase.message, "Upper/lower case differs in TOC Lua file: zilverui.LUA is named ZilverUI.lua");
+            assert.equal(wrongCase.message, "Upper/lower case differs in TOC Lua file: fixture.LUA is named Fixture.lua");
             evidence.wrongCase = wrongCase.message;
             await setClient("retail");
             const retail = await reportFrom(lua);

@@ -1,0 +1,4 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+<!-- Fixture library: a nested XML file that loads one script -->
+	<Script file="FixtureConfigCmd.lua"/>
+</Ui>

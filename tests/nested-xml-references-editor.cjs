@@ -33,16 +33,16 @@ function warnings() {
 exports.run = async () => {
     const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
     const expected = process.env.WOW_TOC_XML_TEST_FIXTURE;
-    assert.ok(root && expected, "Specify the disposable ZilverUI copy");
-    assert.equal(await fs.realpath(root), await fs.realpath(expected), "Use the disposable ZilverUI copy");
+    assert.ok(root && expected, "Specify the copy of the editor fixture");
+    assert.equal(await fs.realpath(root), await fs.realpath(expected), "Use the copy of the editor fixture");
     const extension = vscode.extensions.getExtension("zilvereyes.wow-addon-toc");
     assert.ok(extension);
     await extension.activate();
 
-    const relativeDir = path.join("Libs", "AceConfig-3.0", "AceConfigCmd-3.0");
-    const relativeXml = path.join(relativeDir, "AceConfigCmd-3.0.xml");
+    const relativeDir = path.join("Libs", "FixtureConfig", "FixtureConfigCmd");
+    const relativeXml = path.join(relativeDir, "FixtureConfigCmd.xml");
     const xml = vscode.Uri.file(path.join(root, relativeXml));
-    const script = path.join(root, relativeDir, "AceConfigCmd-3.0.lua");
+    const script = path.join(root, relativeDir, "FixtureConfigCmd.lua");
     const backup = script + ".pilot-backup";
     const originalScript = await fs.readFile(script);
     const originalXml = await fs.readFile(xml.fsPath);
@@ -50,7 +50,7 @@ exports.run = async () => {
     const editor = await vscode.window.showTextDocument(doc);
     const original = doc.getText();
     const context = { vsCode: vscode.version, version: extension.packageJSON.version, workspace: root,
-        includeChain: ["Embeds.xml", path.join("Libs", "AceConfig-3.0", "AceConfig-3.0.xml"), relativeXml] };
+        includeChain: ["Embeds.xml", path.join("Libs", "FixtureConfig", "FixtureConfig.xml"), relativeXml] };
     const rangeOf = issue => ({ line: issue.range.start.line + 1, column: issue.range.start.character + 1 });
 
     async function oneWarning(message) {
@@ -81,9 +81,9 @@ exports.run = async () => {
         assert.deepEqual(warnings(), []);
         await fs.rename(script, backup);
         renamed = true;
-        const issue = await oneWarning("Missing Script file: AceConfigCmd-3.0.lua");
+        const issue = await oneWarning("Missing Script file: FixtureConfigCmd.lua");
         assert.deepEqual(rangeOf(issue), { line: 3, column: 16 });
-        assert.equal(doc.getText(issue.range), "AceConfigCmd-3.0.lua");
+        assert.equal(doc.getText(issue.range), "FixtureConfigCmd.lua");
         editor.revealRange(issue.range, vscode.TextEditorRevealType.InCenter);
         await showEvidence("before", { ...context, warnings: [{
             file: relativeXml, message: issue.message, source: issue.source, code: issue.code,
@@ -98,7 +98,7 @@ exports.run = async () => {
         const closing = original.lastIndexOf("</Ui>");
         assert.ok(closing >= 0);
         const eol = original.includes("\r\n") ? "\r\n" : "\n";
-        const changes = ['\t<Include file="./AceConfigCmd-3.0.xml"/>', '\t<Script file="PilotNestedMissing.lua"/>', ''].join(eol);
+        const changes = ['\t<Include file="./FixtureConfigCmd.xml"/>', '\t<Script file="PilotNestedMissing.lua"/>', ''].join(eol);
         await replaceText(original.slice(0,closing) + changes + original.slice(closing));
         const newIssue = await oneWarning("Missing Script file: PilotNestedMissing.lua");
         assert.equal(doc.getText(newIssue.range), "PilotNestedMissing.lua");
