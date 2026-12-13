@@ -145,9 +145,10 @@ test("reference diagnostics use the caller's names and show truncation", async (
         calls.push({ directory, manifestName, sdk, settings, options });
         report("a note");
         return {
-            missingByFile: [{ file: path.join(root, "Root.xml"), missing: [{ kind: "script", target: { value: "A.lua", source: { range } } }] }],
+            // A path with direction controls could make a warning seem to name another file.
+            missingByFile: [{ file: path.join(root, "Root.xml"), missing: [{ kind: "script", target: { value: "A\u202Egol.lua", source: { range } } }] }],
             wrongCaseByFile: [
-                { file: path.join(root, "Root.xml"), wrongCase: [{ kind: "include", target: { value: "b.xml", source: { range } }, actual: "B.xml" }] },
+                { file: path.join(root, "Root.xml"), wrongCase: [{ kind: "include", target: { value: "b.xml", source: { range } }, actual: "B\u2066.xml" }] },
                 { file: path.join(root, "Demo.toc"), wrongCase: [{ kind: "toc-lua", target: { value: "c.lua", source: { range } }, actual: "C.lua" }] },
             ],
             parserErrors: [{ code: "TOC0001", message: "bad line", source: { range } }],
@@ -165,8 +166,8 @@ test("reference diagnostics use the caller's names and show truncation", async (
     assert.deepEqual(output, ["Demo: a note"]);
     const xml = fake.collection.entries.get(fake.uri(path.join(root, "Root.xml")).toString());
     assert.deepEqual(xml.map(item => [item.source, item.code, item.message]),
-        [["Test Source", "WOWTOC001", "Missing Script file: A.lua"],
-            ["Test Source", "WOWTOC003", "Upper/lower case differs in Include file: b.xml is named B.xml"]]);
+        [["Test Source", "WOWTOC001", "Missing Script file: A\\u202Egol.lua"],
+            ["Test Source", "WOWTOC003", "Upper/lower case differs in Include file: b.xml is named B\\u2066.xml"]]);
     const toc = fake.collection.entries.get(manifest.toString());
     assert.deepEqual(toc.map(item => [item.source, item.code, item.message]), [
         ["Test Source", "WOWTOC003", "Upper/lower case differs in TOC Lua file: c.lua is named C.lua"],

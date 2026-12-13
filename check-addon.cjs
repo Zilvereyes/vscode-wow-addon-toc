@@ -1,18 +1,12 @@
 const path = require("node:path");
 const vscode = require("vscode");
-const { inspectAddonSources } = require("./xml-references.cjs");
+const { escapeInline, inspectAddonSources } = require("./xml-references.cjs");
 const { normalizeTocSelection } = require("./toc-client.cjs");
 
 const labels = { toc: "TOC XML", "toc-lua": "TOC Lua", include: "Include", script: "Script" };
 const statuses = { unverifiable: "unverified", incomplete: "incomplete XML", cycle: "Include cycle", "wrong-case": "wrong case" };
 const inlineControlPattern = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/u;
 // This file is shared with wow-addon-dev. Extension-specific names come from registerAddonCheck's config.
-const inlineControlsPattern = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/gu;
-
-function escapeInline(value) {
-    return value.replace(inlineControlsPattern, character =>
-        "\\u" + character.codePointAt(0).toString(16).toUpperCase().padStart(4, "0"));
-}
 
 function isSafeManifestName(name) {
     return typeof name === "string" && /\.toc$/i.test(name) && !inlineControlPattern.test(name);
