@@ -66,6 +66,7 @@ async function runOne(executable, test) {
             launchArgs: [workspace, "--user-data-dir=" + profile, "--extensions-dir=" + path.join(run, "extensions"),
                 "--disable-workspace-trust", "--skip-welcome", "--skip-release-notes", "--disable-gpu"],
         });
+        printOutputChannels(profile);
     } catch (error) {
         console.error(test + " failed: " + error.message + "\nIts workspace and evidence are kept in " + run);
         printOutputChannels(profile);

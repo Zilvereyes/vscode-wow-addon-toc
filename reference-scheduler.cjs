@@ -121,6 +121,7 @@ function watchXmlReferences(vscode, folder, manifest, output, options) {
         try {
             const { missingByFile, wrongCaseByFile = [], parserErrors, truncationMessage } = await findProblems(folder.uri.fsPath,
                 manifestName, sdk, message => notes.push(message), settings, { signal });
+            output.appendLine("DEBUG run done current=" + isCurrent() + " client=" + settings.client + " missing=" + missingByFile.flatMap(x => x.missing.map(m => m.target.value)).join("|"));
             if (!isCurrent()) return;
             for (const note of notes) output.appendLine(folder.name + ": " + note);
             const entries = missingByFile.map(({ file, missing }) => [vscode.Uri.file(file), missing.map(reference =>
@@ -176,15 +177,18 @@ function watchXmlReferences(vscode, folder, manifest, output, options) {
         if (isSameFile(uri, manifest, platform) || /\.xml$/i.test(relative)) schedule();
     }
 
+    const log = (kind) => uri => output.appendLine("DEBUG " + kind + " " + path.relative(folder.uri.fsPath, uri.fsPath));
+    output.appendLine("DEBUG watcher start client=" + settings.client);
     const events = [
-        watcher.onDidCreate(schedule),
-        watcher.onDidDelete(schedule),
+        watcher.onDidCreate(uri => { log("create")(uri); schedule(); }),
+        watcher.onDidDelete(uri => { log("delete")(uri); schedule(); }),
         watcher.onDidChange(sourceChanged),
         vscode.workspace.onDidSaveTextDocument(document => sourceChanged(document.uri)),
     ];
     schedule();
     return {
         dispose() {
+            output.appendLine("DEBUG watcher dispose client=" + settings.client);
             runner.dispose();
             for (const event of events) event.dispose();
             watcher.dispose();

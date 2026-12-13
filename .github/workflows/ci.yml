@@ -96,3 +96,17 @@ jobs:
         run: |
           command -v xvfb-run || { sudo apt-get update && sudo apt-get install -y xvfb; }
           xvfb-run -a npm run test:editor
+      # Debug for #55 only, never merged: run the client-aware test many times with the watcher log.
+      - name: Repeat the client-aware editor test
+        if: always()
+        run: |
+          passed=0
+          for i in $(seq 1 25); do
+            if xvfb-run -a npm run test:editor -- client-aware-xml-editor > run-$i.log 2>&1; then
+              passed=$((passed + 1))
+            else
+              echo "::group::run $i failed"; grep -E "Timed out|DEBUG|^---" run-$i.log; echo "::endgroup::"
+            fi
+          done
+          echo "client-aware passed $passed of 25"
+          echo "::group::watcher log of run 1"; grep -E "DEBUG|^---" run-1.log; echo "::endgroup::"
