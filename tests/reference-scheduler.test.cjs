@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
-const { createLatestRun, createSerialRun, isSameFile, watchXmlReferences } = require("../reference-scheduler.cjs");
+const { createLatestRun, createSerialRun, isSameFile, queueRun, watchXmlReferences } = require("../reference-scheduler.cjs");
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -249,4 +249,32 @@ test("a TOC event whose upper/lower case differs from the setting starts a check
         assert.equal(calls, expected, platform);
         watch.dispose();
     }
+});
+
+test("runs on one queue do not overlap, and a run whose watcher was replaced is skipped", async () => {
+    const queue = { pending: Promise.resolve() };
+    const order = [];
+    const slow = gate();
+    let oldCurrent = true;
+    const first = queueRun(queue, async () => { order.push("old start"); await slow.promise; order.push("old end"); }, () => oldCurrent);
+    const skipped = queueRun(queue, async () => order.push("old again"), () => oldCurrent);
+    // The watcher is replaced while its first run is still writing.
+    await until(() => order.length === 1, "the first run to start");
+    oldCurrent = false;
+    const next = queueRun(queue, async () => { order.push("new"); return "written"; }, () => true);
+    await wait(20);
+    assert.deepEqual(order, ["old start"]);
+    slow.open();
+    await first;
+    assert.equal(await skipped, undefined);
+    assert.equal(await next, "written");
+    assert.deepEqual(order, ["old start", "old end", "new"]);
+});
+
+test("a failed run does not stop the queue, and its caller sees the error", async () => {
+    const queue = { pending: Promise.resolve() };
+    const failed = queueRun(queue, async () => { throw new Error("changed"); }, () => true);
+    const next = queueRun(queue, async () => "ok", () => true);
+    await assert.rejects(failed, /changed/);
+    assert.equal(await next, "ok");
 });

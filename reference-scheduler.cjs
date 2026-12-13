@@ -71,6 +71,17 @@ function createSerialRun(run, { delayMs = 200, onError = () => {} } = {}) {
     };
 }
 
+/**
+ * Runs run() after every earlier run on the same queue ({ pending: Promise }) and returns its result.
+ * The watchers of one folder share a queue across settings changes, so the run of a replaced watcher
+ * ends before the next one starts. A run whose watcher was replaced before it started is skipped.
+ */
+function queueRun(queue, run, isCurrent) {
+    const next = queue.pending.then(() => isCurrent() ? run() : undefined);
+    queue.pending = next.catch(() => {});
+    return next;
+}
+
 const referenceLabels = { include: "Include", script: "Script", toc: "TOC XML", "toc-lua": "TOC Lua" };
 
 /**
@@ -182,4 +193,4 @@ function watchXmlReferences(vscode, folder, manifest, output, options) {
     };
 }
 
-module.exports = { createLatestRun, createSerialRun, isSameFile, watchXmlReferences };
+module.exports = { createLatestRun, createSerialRun, isSameFile, queueRun, watchXmlReferences };

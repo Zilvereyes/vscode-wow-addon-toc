@@ -54,12 +54,17 @@ async function runOne(executable, test) {
             launchArgs: [workspace, "--user-data-dir=" + profile, "--extensions-dir=" + path.join(run, "extensions"),
                 "--disable-workspace-trust", "--skip-welcome", "--skip-release-notes", "--disable-gpu"],
         });
-        fs.rmSync(run, { recursive: true, force: true });
-        return true;
     } catch (error) {
         console.error(test + " failed: " + error.message + "\nIts workspace and evidence are kept in " + run);
         return false;
     }
+    try {
+        // VS Code can hold a file in the profile for a moment after it exits.
+        fs.rmSync(run, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    } catch (error) {
+        console.warn("Could not remove " + run + ": " + error.message);
+    }
+    return true;
 }
 
 async function main(names) {
