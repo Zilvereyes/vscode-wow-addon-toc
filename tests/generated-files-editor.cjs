@@ -89,8 +89,9 @@ exports.run = async () => {
         await waitFor(async () => /GlobalsSharedFrame = nil/.test(await read(globalsFile)), "XML in a ..shared folder is listed");
         await fs.writeFile(path.join(root, "..shared", "Shared.xml"), ui('  <Frame name="GlobalsSharedChanged"/>'));
         await waitFor(async () => /GlobalsSharedChanged = nil/.test(await read(globalsFile)), "a change in a ..shared folder updates the file");
-        // Many updates later, only the newest backup of the file is kept.
-        assert.equal((await backups("AddOnGlobals.lua")).length, 1);
+        // Many updates later, only the newest backup of the file is kept. The backup is moved to its
+        // fixed name right after the file is replaced, so wait for that step too.
+        await waitFor(async () => (await backups("AddOnGlobals.lua")).length === 1, "one backup of AddOnGlobals.lua");
 
         // Unsaved text for a file deleted on disk wins: the file is not created again.
         const deleted = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(vscode.Uri.file(globalsFile)));

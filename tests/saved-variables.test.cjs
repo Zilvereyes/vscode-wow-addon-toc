@@ -284,3 +284,110 @@ test("the last beforeReplace check is the final step before the rename", async t
     assert.equal(calls, 2);
     assert.equal(log[log.indexOf("check") + 1], "rename");
 });
+
+// Windows can refuse a rename for a moment while another process holds the file, for example a virus scanner.
+function failRenames(t, target, codes) {
+    const rename = fs.rename;
+    const failures = [...codes];
+    let calls = 0;
+    t.mock.method(fs, "rename", async (from, to) => {
+        if (path.basename(to) === target) {
+            calls++;
+            const code = failures.shift();
+            if (code) throw Object.assign(new Error(code + ": rename refused"), { code });
+        }
+        return rename(from, to);
+    });
+    return () => calls;
+}
+
+async function generatedEntries(root) {
+    return (await fs.readdir(path.join(root, "Editor", "LuaLS"))).sort();
+}
+
+test("a rename that Windows refuses for a moment is tried again", async t => {
+    const { root } = await workspace(t);
+    const first = Buffer.from(generatedHeader + "First = nil\n");
+    const second = Buffer.from(generatedHeader + "Second = nil\n");
+    await replaceSavedVariablesFile(root, undefined, first);
+    const calls = failRenames(t, "SavedVariables.lua", ["EPERM", "EACCES", "EBUSY"]);
+    await replaceSavedVariablesFile(root, first, second);
+    assert.equal(calls(), 4);
+    assert.deepEqual((await readSavedVariablesFile(root)).bytes, second);
+    assert.deepEqual(await generatedEntries(root), ["SavedVariables.lua", "SavedVariables.lua.bak"]);
+});
+
+test("a rename that keeps failing leaves the file as it was, without a new backup", async t => {
+    const { root } = await workspace(t);
+    const versions = [1, 2, 3].map(number => Buffer.from(generatedHeader + "Version" + number + " = nil\n"));
+    await replaceSavedVariablesFile(root, undefined, versions[0]);
+    await replaceSavedVariablesFile(root, versions[0], versions[1]);
+    failRenames(t, "SavedVariables.lua", Array(20).fill("EPERM"));
+    await assert.rejects(replaceSavedVariablesFile(root, versions[1], versions[2]), { code: "EPERM" });
+    assert.deepEqual((await readSavedVariablesFile(root)).bytes, versions[1]);
+    assert.deepEqual(await generatedEntries(root), ["SavedVariables.lua", "SavedVariables.lua.bak"]);
+    assert.deepEqual(await fs.readFile(path.join(root, "Editor", "LuaLS", "SavedVariables.lua.bak")), versions[0]);
+});
+
+test("other rename errors are not tried again", async t => {
+    const { root } = await workspace(t);
+    const first = Buffer.from(generatedHeader + "First = nil\n");
+    await replaceSavedVariablesFile(root, undefined, first);
+    const calls = failRenames(t, "SavedVariables.lua", ["EXDEV"]);
+    await assert.rejects(replaceSavedVariablesFile(root, first, Buffer.from(generatedHeader + "Second = nil\n")), { code: "EXDEV" });
+    assert.equal(calls(), 1);
+    assert.deepEqual(await generatedEntries(root), ["SavedVariables.lua"]);
+});
+
+test("the backup rename is tried again too", async t => {
+    const { root } = await workspace(t);
+    const versions = [1, 2, 3].map(number => Buffer.from(generatedHeader + "Version" + number + " = nil\n"));
+    await replaceSavedVariablesFile(root, undefined, versions[0]);
+    await replaceSavedVariablesFile(root, versions[0], versions[1]);
+    failRenames(t, "SavedVariables.lua.bak", ["EPERM", "EPERM"]);
+    const replaced = await replaceSavedVariablesFile(root, versions[1], versions[2]);
+    assert.equal(path.basename(replaced.backup), "SavedVariables.lua.bak");
+    assert.deepEqual(await generatedEntries(root), ["SavedVariables.lua", "SavedVariables.lua.bak"]);
+    assert.deepEqual(await fs.readFile(replaced.backup), versions[1]);
+});
+
+test("a file changed while a refused rename waits is not replaced on the next try", async t => {
+    const { root } = await workspace(t);
+    const first = Buffer.from(generatedHeader + "First = nil\n");
+    const edited = Buffer.from(generatedHeader + "Edited = nil\n");
+    await replaceSavedVariablesFile(root, undefined, first);
+    const target = path.join(root, "Editor", "LuaLS", "SavedVariables.lua");
+    const rename = fs.rename;
+    let refused = false;
+    t.mock.method(fs, "rename", async (from, to) => {
+        if (path.basename(to) === "SavedVariables.lua" && !refused) {
+            refused = true;
+            // The file is saved while the rename waits to be tried again.
+            await fs.writeFile(target, edited);
+            throw Object.assign(new Error("EPERM: rename refused"), { code: "EPERM" });
+        }
+        return rename(from, to);
+    });
+    let checks = 0;
+    await assert.rejects(replaceSavedVariablesFile(root, first, Buffer.from(generatedHeader + "Second = nil\n"),
+        { beforeReplace: async () => { checks++; } }), /changed during synchronization/);
+    assert.deepEqual(await fs.readFile(target), edited);
+    assert.deepEqual(await generatedEntries(root), ["SavedVariables.lua"]);
+    assert.equal(checks, 2);
+});
+
+test("beforeReplace runs again before a refused rename is tried again, and can cancel it", async t => {
+    const { root } = await workspace(t);
+    const first = Buffer.from(generatedHeader + "First = nil\n");
+    await replaceSavedVariablesFile(root, undefined, first);
+    failRenames(t, "SavedVariables.lua", ["EPERM"]);
+    let checks = 0;
+    await assert.rejects(replaceSavedVariablesFile(root, first, Buffer.from(generatedHeader + "Second = nil\n"), {
+        beforeReplace: async () => {
+            if (++checks === 3) throw new Error("edited in the editor");
+        },
+    }), /edited in the editor/);
+    assert.equal(checks, 3);
+    assert.deepEqual((await readSavedVariablesFile(root)).bytes, first);
+    assert.deepEqual(await generatedEntries(root), ["SavedVariables.lua"]);
+});

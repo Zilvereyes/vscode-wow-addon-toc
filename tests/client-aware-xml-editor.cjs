@@ -96,8 +96,11 @@ exports.run = async () => {
         await waitFor(async () => /CurrentGlobal = nil/.test(await fs.readFile(generatedFile, "utf8")),
             "a generated SavedVariables file with CRLF is refreshed");
         assert.doesNotMatch(await fs.readFile(generatedFile, "utf8"), /StaleGlobal/);
-        const backups = (await fs.readdir(generatedDir)).filter(name => /^SavedVariables\.lua\.(?:.+\.)?bak$/.test(name));
-        assert.equal(backups.length, 1);
+        // The backup is moved to its fixed name right after the file is replaced.
+        const backups = await waitFor(async () => {
+            const found = (await fs.readdir(generatedDir)).filter(name => /^SavedVariables\.lua\.(?:.+\.)?bak$/.test(name));
+            return found.length === 1 && found;
+        }, "one backup of SavedVariables.lua");
         assert.deepEqual(await fs.readFile(path.join(generatedDir, backups[0])), previous);
         await set("savedVariablesManifest", initialSavedVariables);
         await writeXml("Classic/Family.xml","EraFamilyMissing.lua");

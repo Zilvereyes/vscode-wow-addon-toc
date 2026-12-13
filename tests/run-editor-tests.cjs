@@ -23,6 +23,18 @@ function selectedTests(names) {
     });
 }
 
+// Prints what the extension wrote to its output channels, which tells why a generated file was not updated.
+function printOutputChannels(profile) {
+    const logs = path.join(profile, "logs");
+    if (!fs.existsSync(logs)) return;
+    for (const entry of fs.readdirSync(logs, { recursive: true, withFileTypes: true })) {
+        const file = path.join(entry.parentPath, entry.name);
+        if (!entry.isFile() || !/output_logging_/.test(entry.parentPath) || !/^\d+-WoW TOC/.test(entry.name)) continue;
+        const text = fs.readFileSync(file, "utf8").trim();
+        if (text) console.error("--- " + entry.name + "\n" + text);
+    }
+}
+
 async function runOne(executable, test) {
     const run = fs.mkdtempSync(path.join(os.tmpdir(), "wow-toc-editor-"));
     const workspace = path.join(run, "!~Fixture");
@@ -54,12 +66,18 @@ async function runOne(executable, test) {
             launchArgs: [workspace, "--user-data-dir=" + profile, "--extensions-dir=" + path.join(run, "extensions"),
                 "--disable-workspace-trust", "--skip-welcome", "--skip-release-notes", "--disable-gpu"],
         });
-        fs.rmSync(run, { recursive: true, force: true });
-        return true;
     } catch (error) {
         console.error(test + " failed: " + error.message + "\nIts workspace and evidence are kept in " + run);
+        printOutputChannels(profile);
         return false;
     }
+    try {
+        // VS Code can hold a file in the profile for a moment after it exits.
+        fs.rmSync(run, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    } catch (error) {
+        console.warn("Could not remove " + run + ": " + error.message);
+    }
+    return true;
 }
 
 async function main(names) {

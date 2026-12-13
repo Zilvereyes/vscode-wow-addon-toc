@@ -23,6 +23,24 @@ function unsafePath(message = "Refusing to generate a file in Editor/LuaLS becau
     return error;
 }
 
+// Windows can refuse a rename for a moment while another process holds one of the files,
+// for example a virus scanner that reads a new file. Such a rename is tried again a few times.
+// beforeRetry runs after each wait and throws to stop, so a file changed during the wait is not replaced.
+const transientRenameErrors = new Set(["EPERM", "EACCES", "EBUSY"]);
+const renameDelays = [20, 50, 100, 200, 400];
+
+async function renameWithRetry(from, to, beforeRetry) {
+    for (let attempt = 0; ; attempt++) {
+        try {
+            return await fs.rename(from, to);
+        } catch (error) {
+            if (!transientRenameErrors.has(error.code) || attempt >= renameDelays.length) throw error;
+            await new Promise(resolve => setTimeout(resolve, renameDelays[attempt]));
+            await beforeRetry?.();
+        }
+    }
+}
+
 function changedFile() {
     return new Error("The generated editor file changed during synchronization.");
 }
@@ -223,7 +241,10 @@ async function keepAsOnlyBackup(rootPath, layout, backup) {
         if (current.library !== layout.library) return backup;
         const fixed = current.target + ".bak";
         if (!await replaceableBackup(fixed)) return backup;
-        await fs.rename(backup, fixed);
+        await renameWithRetry(backup, fixed, async () => {
+            const again = await refreshedLayout(rootPath, layout.root, layout.filename);
+            if (again.library !== layout.library || !await replaceableBackup(fixed)) throw changedFile();
+        });
         return fixed;
     } catch {
         return backup;
@@ -235,6 +256,7 @@ async function keepAsOnlyBackup(rootPath, layout, backup) {
  * beforeReplace runs before the backup is written and again right before the rename; it throws to cancel,
  * for example when an editor holds unsaved changes to the file.
  * The previous file is kept as <filename>.bak next to it, replacing the backup of an earlier update.
+ * A rename that Windows refuses for a moment is tried again before the error is reported.
  */
 async function replaceGeneratedFile(rootPath, filename, expectedBytes, replacementBytes, { beforeReplace } = {}) {
     const initial = await prepareLayout(rootPath, checkFilename(filename));
@@ -260,7 +282,20 @@ async function replaceGeneratedFile(rootPath, filename, expectedBytes, replaceme
         // Last, so an edit made while the checks above wait on the file system is still caught.
         await beforeReplace?.();
         // Renaming a same-directory staged file replaces the final entry instead of following it.
-        await fs.rename(staged, finalLayout.target);
+        try {
+            // Before another try, the same checks as before the first one.
+            await renameWithRetry(staged, finalLayout.target, async () => {
+                const again = await refreshedLayout(rootPath, initial.root, filename);
+                await expectedTarget(again, expectedBytes);
+                if (again.library !== stagedLayout.library) throw changedFile();
+                await beforeReplace?.();
+            });
+        } catch (error) {
+            // The file was not replaced, so the backup written for this update is not needed. It has a name
+            // that no other writer uses, in the folder that was just checked, like the staged file.
+            if (backup) await fs.unlink(backup).catch(() => {});
+            throw error;
+        }
         const completed = await readTarget(finalLayout);
         if (!completed || !Buffer.from(completed.bytes).equals(Buffer.from(replacementBytes))) throw changedFile();
         return { path: finalLayout.target, backup: backup && await keepAsOnlyBackup(rootPath, finalLayout, backup) };

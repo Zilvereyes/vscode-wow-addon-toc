@@ -6,7 +6,7 @@ const { readSavedVariablesManifest } = require("./saved-variables-file.cjs");
 const { syncGeneratedFile } = require("./editor-file.cjs");
 const addonGlobals = require("./addon-globals.cjs");
 
-const { createSerialRun, isSameFile, watchXmlReferences } = require("./reference-scheduler.cjs");
+const { createSerialRun, isSameFile, queueRun, watchXmlReferences } = require("./reference-scheduler.cjs");
 const { registerAddonCheck } = require("./check-addon.cjs");
 
 const setting = "zilvereyes.wowToc.savedVariablesManifest";
@@ -26,14 +26,15 @@ function selectedManifest(folder, output, key = setting) {
     return vscode.Uri.joinPath(folder.uri, name);
 }
 
-async function updateEditorGlobals(folder, manifest, output) {
+async function updateEditorGlobals(folder, manifest, output, isCurrent) {
     if (folder.uri.scheme !== "file") {
         throw new Error("SavedVariables generation requires a local file workspace.");
     }
     const { bytes } = await readSavedVariablesManifest(folder.uri.fsPath, path.basename(manifest.fsPath));
     const source = decoder.decode(bytes);
     const result = generateSavedVariables(manifest.fsPath, source, require("./dist/sdk.cjs"));
-    if (!await syncGeneratedFile(vscode, folder, "SavedVariables.lua", generatedHeader, result.text)) return;
+    if (!isCurrent()) return;
+    if (!await syncGeneratedFile(vscode, folder, "SavedVariables.lua", generatedHeader, result.text, { isCurrent })) return;
     output.appendLine(folder.name + ": " + result.names.length + " globals from " + manifest.path.split("/").pop());
     if (result.conditional) output.appendLine("Conditional declarations awaiting client selection: " + result.conditional);
 }
@@ -61,12 +62,8 @@ function watchAddonGlobals(folder, manifest, output, queue) {
     const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, "**/*"));
     const controller = new AbortController();
     const isCurrent = () => !controller.signal.aborted;
-    const run = () => {
-        const next = queue.pending.then(() => isCurrent()
-            ? updateAddonGlobals(folder, manifest, output, { signal: controller.signal, isCurrent }) : undefined);
-        queue.pending = next.catch(() => {});
-        return next;
-    };
+    const run = () => queueRun(queue,
+        () => updateAddonGlobals(folder, manifest, output, { signal: controller.signal, isCurrent }), isCurrent);
     const runner = createSerialRun(run, {
         onError: error => { if (isCurrent()) output.appendLine(folder.name + ": " + error.message); },
     });
@@ -104,6 +101,8 @@ function activate(context) {
     const xmlWatchers = [];
     // One queue per folder for AddOnGlobals.lua, kept across settings changes.
     const globalsQueues = new Map();
+    // One queue per folder for SavedVariables.lua, kept across settings changes for the same reason.
+    const savedQueues = new Map();
     const globalsWatchers = new Map();
 
     function disposeWatchers() {
@@ -119,8 +118,15 @@ function activate(context) {
         // All root files are watched and the TOC is matched here, because file watcher globs match
         // case-sensitively on Linux, and the setting can differ in case from the file on Windows and macOS.
         const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, "*"));
-        const runner = createSerialRun(() => updateEditorGlobals(folder, manifest, output),
-            { onError: error => output.appendLine(folder.name + ": " + error.message) });
+        const key = folder.uri.toString();
+        if (!savedQueues.has(key)) savedQueues.set(key, { pending: Promise.resolve() });
+        // The run of a replaced watcher writes nothing, and the next watcher's run starts only after it,
+        // so two runs never write SavedVariables.lua at the same time.
+        let current = true;
+        const isCurrent = () => current;
+        const runner = createSerialRun(() => queueRun(savedQueues.get(key),
+            () => updateEditorGlobals(folder, manifest, output, isCurrent), isCurrent),
+            { onError: error => { if (isCurrent()) output.appendLine(folder.name + ": " + error.message); } });
 
         function schedule(uri) {
             if (uri && !isSameFile(uri, manifest)) return;
@@ -133,8 +139,9 @@ function activate(context) {
             watcher.onDidDelete(schedule),
             vscode.workspace.onDidSaveTextDocument(document => schedule(document.uri)),
         ];
-        folders.set(folder.uri.toString(), {
+        folders.set(key, {
             dispose() {
+                current = false;
                 runner.dispose();
                 for (const event of events) event.dispose();
                 watcher.dispose();
