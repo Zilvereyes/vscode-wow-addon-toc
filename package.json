@@ -129,8 +129,9 @@
     "url": "https://github.com/Zilvereyes/vscode-wow-addon-toc.git"
   },
   "scripts": {
-    "test": "node --test tests/sdk-bundle.test.cjs tests/grammar.test.cjs tests/saved-variables.test.cjs tests/editor-file.test.cjs tests/theme.test.cjs tests/file-references.test.cjs tests/check-addon.test.cjs tests/reference-scheduler.test.cjs tests/addon-globals.test.cjs tests/addon-dependencies.test.cjs",
+    "test": "node --test \"tests/*.test.cjs\"",
     "test:editor": "node tests/run-editor-tests.cjs",
+    "vscode:prepublish": "node tests/sdk-bundle.cjs",
     "build:sdk": "node build-sdk.cjs",
     "package:vsix": "npm exec --yes --package=@vscode/vsce@4.1.1 -- vsce package --no-dependencies"
   },
@@ -143,7 +144,8 @@
   },
   "main": "./extension.cjs",
   "activationEvents": [
-    "onStartupFinished"
+    "workspaceContains:*.toc",
+    "onLanguage:toc"
   ],
   "capabilities": {
     "untrustedWorkspaces": {

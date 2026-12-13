@@ -23,3 +23,13 @@ function sdkBundleProblem() {
 }
 
 module.exports = { sdkBundleProblem };
+
+// npm run vscode:prepublish runs this before vsce packages the extension, so a VSIX never holds a missing
+// or stale bundle: the extension loads dist/sdk.cjs when it starts.
+if (require.main === module) {
+    const problem = sdkBundleProblem();
+    if (problem) {
+        console.error(problem);
+        process.exitCode = 1;
+    }
+}
