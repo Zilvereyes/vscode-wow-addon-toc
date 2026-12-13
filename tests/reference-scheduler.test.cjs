@@ -269,6 +269,45 @@ test("a TOC event whose upper/lower case differs from the setting starts a check
     }
 });
 
+test("files written in Editor/LuaLS do not start a check, but other files and folders do", async () => {
+    for (const platform of ["win32", "linux"]) {
+        const fake = fakeVscode();
+        const root = path.resolve("/addon");
+        const folder = { name: "Demo", uri: fake.uri(root) };
+        let calls = 0;
+        const watch = watchXmlReferences(fake.vscode, folder, fake.uri(path.join(root, "Demo.toc")), { appendLine() {} }, {
+            source: "Test", sdk: "sdk", delayMs: 5, platform,
+            findProblems: async () => (++calls, { missingByFile: [], parserErrors: [] }),
+        });
+        await until(() => calls === 1, "first check");
+        const generated = path.join(root, platform === "win32" ? "editor" : "Editor", "LuaLS");
+        for (const name of ["AddOnGlobals.lua", ".AddOnGlobals.lua.1234.tmp", "AddOnGlobals.lua.bak"]) {
+            fake.listeners.create[0](fake.uri(path.join(generated, name)));
+            fake.listeners.delete[0](fake.uri(path.join(generated, name)));
+        }
+        // Outside the folder, and the folder itself.
+        fake.listeners.create[0](fake.uri(path.resolve("/elsewhere/Core.lua")));
+        fake.listeners.delete[0](fake.uri(root));
+        await wait(40);
+        assert.equal(calls, 1, platform);
+        // A library folder whose name has a dot, and a file next to the TOC.
+        fake.listeners.create[0](fake.uri(path.join(root, "Libs", "LibDataBroker-1.1")));
+        await until(() => calls === 2, "check after a new folder");
+        fake.listeners.delete[0](fake.uri(path.join(root, "Core.lua")));
+        await until(() => calls === 3, "check after a removed file");
+        watch.dispose();
+    }
+});
+
+test("an error thrown by a latest run goes to onError instead of becoming an unhandled rejection", async () => {
+    const errors = [];
+    const runner = createLatestRun(async () => { throw new Error("broken"); }, { delayMs: 5, onError: error => errors.push(error.message) });
+    runner.schedule();
+    await until(() => errors.length === 1, "onError");
+    assert.deepEqual(errors, ["broken"]);
+    runner.dispose();
+});
+
 test("runs on one queue do not overlap, and a run whose watcher was replaced is skipped", async () => {
     const queue = { pending: Promise.resolve() };
     const order = [];

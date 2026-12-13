@@ -1,4 +1,5 @@
 const fs = require("node:fs/promises");
+const { constants } = require("node:fs");
 const path = require("node:path");
 const { selectTocFileEntries, tocSelectionProblem } = require("./toc-client.cjs");
 
@@ -258,10 +259,6 @@ async function inspectAddonSources(directory, manifestName, sdk, settings = {}, 
     const listings = { folders: new Map(), remaining: limits.maxListedNames, noted: new Set(),
         exhausted: notedOnce("Upper/lower case is not compared in folders read after " + limits.maxListedNames + " names."),
         unlisted: notedOnce("Upper/lower case is not compared in folders that cannot be listed.") };
-    if (manifest.status === "cancelled") {
-        result.cancelled = true;
-        return result;
-    }
     if (manifest.status !== "found") return result;
 
     const started = Date.now();
@@ -296,9 +293,12 @@ async function inspectAddonSources(directory, manifestName, sdk, settings = {}, 
             return undefined;
         }
 
-        const handle = await fs.open(physicalFile, "r");
+        // The path was a regular file when it was looked up. Opened without waiting, in case it was swapped
+        // for a named pipe since, and refused unless it is still a regular file.
+        const handle = await fs.open(physicalFile, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
         try {
             const stat = await handle.stat();
+            if (!stat.isFile()) throw Object.assign(new Error(name + " is not a regular file."), { code: "ENOTFILE" });
             if (stat.size > limits.maxFileBytes) {
                 truncate(result, "Reference check stopped because " + name + " exceeds the " +
                     limits.maxFileBytes + " byte per-file limit.");
@@ -561,5 +561,5 @@ async function findFileReferenceProblems(directory, manifestName, sdk, report = 
     };
 }
 
-module.exports = { countLines, defaultSecurityLimits, escapeInline, estimateTocItems, findFileReferenceProblems, frameElementNames,
-    inspectAddonSources };
+module.exports = { countLines, defaultSecurityLimits, escapeInline, estimateTocItems, findFileReferenceProblems, foldCase,
+    frameElementNames, inspectAddonSources };

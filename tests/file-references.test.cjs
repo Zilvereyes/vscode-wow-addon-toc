@@ -247,6 +247,25 @@ test("a TOC that the client selection skips says why instead of reporting no pro
     assert.deepEqual(await check("", {}), [undefined, 1, []]);
 });
 
+test("an XML file swapped for a named pipe after it was looked up is not waited on", { skip: process.platform === "win32" }, async t => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "wow-reference-fifo-"));
+    t.after(() => fs.rm(root, { recursive: true, force: true }));
+    await fs.writeFile(path.join(root, "Demo.toc"), "Demo.xml\n");
+    require("node:child_process").execFileSync("mkfifo", [path.join(root, "Demo.xml")]);
+    // The lookup sees a regular file, as it would just before the swap.
+    const lstat = fs.lstat;
+    fs.lstat = async (file, ...rest) => {
+        const item = await lstat.call(fs, file, ...rest);
+        if (path.basename(String(file)) !== "Demo.xml") return item;
+        return Object.assign(Object.create(Object.getPrototypeOf(item)), item, { isFile: () => true, isFIFO: () => false });
+    };
+    t.after(() => { fs.lstat = lstat; });
+    const result = await inspectAddonSources(root, "Demo.toc", sdk);
+    fs.lstat = lstat;
+    assert.deepEqual(result.files.map(row => [row.target.value, row.status]), [["Demo.xml", "incomplete"]]);
+    assert.deepEqual(result.notes, ["Demo.xml: unable to read XML (ENOTFILE)."]);
+});
+
 test("bounds automatic diagnostic traversal", async t => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "wow-toc-diagnostic-limit-"));
     t.after(() => fs.rm(root, { recursive: true, force: true }));

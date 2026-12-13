@@ -5,9 +5,10 @@ const { escapeInline, findFileReferenceProblems } = require("./xml-references.cj
 
 /**
  * Runs only the latest request. Requests within delayMs start one run. A new request aborts the running one,
- * and isCurrent() tells a run whether its result is still wanted.
+ * and isCurrent() tells a run whether its result is still wanted. An error goes to onError, so it never becomes
+ * an unhandled rejection.
  */
-function createLatestRun(run, { delayMs = 200 } = {}) {
+function createLatestRun(run, { delayMs = 200, onError = () => {} } = {}) {
     let timer;
     let controller;
     let revision = 0;
@@ -26,6 +27,8 @@ function createLatestRun(run, { delayMs = 200 } = {}) {
                         signal: current.signal,
                         isCurrent: () => !disposed && requested === revision && !current.signal.aborted,
                     });
+                } catch (error) {
+                    onError(error);
                 } finally {
                     if (controller === current) controller = undefined;
                 }
@@ -168,23 +171,42 @@ function watchXmlReferences(vscode, folder, manifest, output, options) {
             onStatus({ status: "unavailable" });
             output.appendLine(folder.name + ": " + error.message);
         }
-    }, { delayMs });
+    }, { delayMs, onError: error => output.appendLine(folder.name + ": " + error.message) });
 
     function schedule() {
         onStatus({ status: "checking" });
         runner.schedule();
     }
 
-    function sourceChanged(uri) {
-        if (uri.scheme !== "file") return;
+    // The path of uri inside the folder, or undefined when it is the folder itself or outside it.
+    function inFolder(uri) {
+        if (uri?.scheme !== "file") return undefined;
         const relative = path.relative(folder.uri.fsPath, uri.fsPath);
-        if (!relative || path.isAbsolute(relative) || relative.startsWith(".." + path.sep)) return;
-        if (isSameFile(uri, manifest, platform) || /\.xml$/i.test(relative)) schedule();
+        if (!relative || relative === ".." || path.isAbsolute(relative) || relative.startsWith(".." + path.sep)) return undefined;
+        return relative;
+    }
+
+    function sourceChanged(uri) {
+        const relative = inFolder(uri);
+        if (relative && (isSameFile(uri, manifest, platform) || /\.xml$/i.test(relative))) schedule();
+    }
+
+    // A file or folder that appears or goes away can resolve or break a reference, whatever its name: folder
+    // names such as LibDataBroker-1.1 have dots too. Editor/LuaLS holds the generated editor files and their
+    // temporary and backup files, which no TOC or XML loads, so writing them does not start a check.
+    const generatedFolder = path.join("Editor", "LuaLS");
+    function fileAddedOrRemoved(uri) {
+        const relative = inFolder(uri);
+        if (!relative) return;
+        const folded = platform === "win32" || platform === "darwin" ? relative.toLowerCase() : relative;
+        const generated = platform === "win32" || platform === "darwin" ? generatedFolder.toLowerCase() : generatedFolder;
+        if (folded.startsWith(generated + path.sep)) return;
+        schedule();
     }
 
     const events = [
-        watcher.onDidCreate(schedule),
-        watcher.onDidDelete(schedule),
+        watcher.onDidCreate(fileAddedOrRemoved),
+        watcher.onDidDelete(fileAddedOrRemoved),
         watcher.onDidChange(sourceChanged),
         vscode.workspace.onDidSaveTextDocument(document => sourceChanged(document.uri)),
     ];

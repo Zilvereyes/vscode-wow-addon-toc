@@ -35,6 +35,21 @@ test("finds required and optional dependencies next to the AddOn, ignoring case"
     assert.deepEqual(result.notes, []);
 });
 
+test("folds only A-Z itself and leaves other letters to the file system, as the reference check does", async t => {
+    const root = await addons(t, {
+        "Demo/Demo.toc": "## Dependencies: ärgerLib\nDemo.lua\n",
+        "ÄrgerLib/ärgerLib.toc": "Lib.lua\n",
+    });
+    const result = await readAddonDependencies(path.join(root, "Demo"), "Demo.toc", sdk);
+    // Windows and macOS find the folder by its other spelling, as the client would. Linux does not.
+    if (process.platform === "linux") {
+        assert.deepEqual(result.missing, ["ärgerLib"]);
+    } else {
+        assert.deepEqual(names(result), [["ärgerLib", "ärgerLib.toc", true]]);
+        assert.deepEqual(result.missing, []);
+    }
+});
+
 test("notes a missing required dependency and refuses names that leave the folder", async t => {
     const root = await addons(t, {
         "Demo/Demo.toc": "Demo.lua\n",
