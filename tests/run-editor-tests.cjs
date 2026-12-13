@@ -35,12 +35,20 @@ function printOutputChannels(profile) {
     }
 }
 
+// Folders a test writes files into, created before VS Code starts. On Linux, the VS Code file watcher sometimes
+// misses a folder created right after its parent, and then no change in that folder is reported (#55).
+const foldersBeforeStart = {
+    "client-aware-xml-editor.cjs": ["Classic", "Mainline", "Vanilla", "Standard", "enUS"]
+        .map(folder => path.join("PilotClient", folder)),
+};
+
 async function runOne(executable, test) {
     const run = fs.mkdtempSync(path.join(os.tmpdir(), "wow-toc-editor-"));
     const workspace = path.join(run, "!~Fixture");
     const profile = path.join(run, "profile");
     const evidence = path.join(run, "evidence");
     fs.cpSync(fixture, workspace, { recursive: true });
+    for (const folder of foldersBeforeStart[test] ?? []) fs.mkdirSync(path.join(workspace, folder), { recursive: true });
     fs.mkdirSync(path.join(workspace, ".vscode"));
     fs.writeFileSync(path.join(workspace, ".vscode", "settings.json"),
         JSON.stringify({ "zilvereyes.wowToc.xmlReferenceManifest": tocName }) + "\n");

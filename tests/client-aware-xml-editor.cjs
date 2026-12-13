@@ -51,9 +51,11 @@ exports.run = async () => {
     const initialSavedVariables = config().inspect("savedVariablesManifest")?.workspaceValue;
     const context = { vsCode: vscode.version, version: extension.packageJSON.version, workspace: root };
 
+    // The runner creates the folders under PilotClient before VS Code starts, so the file watcher already
+    // watches them. A folder created here, right after its parent, may never be watched on Linux (#55).
     async function writeXml(relative,missing) {
         const file = path.join(root,"PilotClient",relative);
-        await fs.mkdir(path.dirname(file),{recursive:true});
+        assert.ok((await fs.stat(path.dirname(file))).isDirectory(), "the runner created " + path.dirname(relative));
         const body = missing ? '    <Script file="' + missing + '"/>\n' : "";
         await fs.writeFile(file,'<Ui xmlns="http://www.blizzard.com/wow/ui/">\n' + body + "</Ui>\n");
     }
