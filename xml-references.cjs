@@ -1,6 +1,6 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
-const { selectTocFileEntries } = require("./toc-client.cjs");
+const { selectTocFileEntries, tocLoadState } = require("./toc-client.cjs");
 
 const namespaceUri = "http://www.blizzard.com/wow/ui/";
 const element = localName => ({ namespaceUri, localName });
@@ -371,6 +371,16 @@ async function inspectAddonSources(directory, manifestName, sdk, settings = {}, 
     }
 
     result.savedVariables = parsed.metadata.savedVariableDeclarations;
+    // A TOC that the selected client does not load, or that cannot be matched to it, lists no file to check.
+    // Say so, because an empty walk otherwise looks like an add-on without problems.
+    result.loadState = tocLoadState(parsed.metadata, settings);
+    const loadNotes = {
+        "no-client": "Select a WoW client: " + manifestName + " has AllowLoadGameType or ExcludeLoadGameType, so no file was checked.",
+        unknown: "No file was checked, because the AllowLoadGameType or ExcludeLoadGameType lines of " + manifestName +
+            " have a condition, no value or an unknown game type.",
+        excluded: "The selected client does not load " + manifestName + ", so no file was checked.",
+    };
+    if (loadNotes[result.loadState]) result.notes.push(loadNotes[result.loadState]);
     const selected = selectTocFileEntries(parsed, settings);
     result.skippedTocEntries = parsed.metadata.fileEntries.length - selected.length;
     const expandedXml = new Set();
@@ -524,6 +534,14 @@ async function findFileReferenceProblems(directory, manifestName, sdk, report = 
     const limits = securityLimits(options.limits);
     const result = await inspectAddonSources(directory, manifestName, sdk, settings, { ...options, repeatIncludes: false, limits });
     if (result.cancelled) return { missingByFile: [], wrongCaseByFile: [], parserErrors: [], cancelled: true };
+    // Without the TOC nothing is checked, which must not look like a check without warnings.
+    // The message names the TOC as it was given, not a local path.
+    if (result.manifestStatus === "missing") {
+        throw new Error(manifestName + " was not found in the add-on folder, so no file was checked.");
+    }
+    if (result.manifestStatus === "unverifiable") {
+        throw new Error(manifestName + " is not a regular file in the add-on folder, or it is a link, so no file was checked.");
+    }
     const maxProblemDiagnostics = Math.max(0, limits.maxDiagnostics - 1);
     const parserErrors = result.parserErrors.slice(0, maxProblemDiagnostics);
     if (parserErrors.length !== result.parserErrors.length) {

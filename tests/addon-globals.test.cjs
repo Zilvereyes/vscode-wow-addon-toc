@@ -249,3 +249,39 @@ test("generated files take only a plain .lua name inside Editor/LuaLS", async t 
         await assert.rejects(readGeneratedFile(root, name), TypeError, String(name));
     }
 });
+
+test("keeps an existing file when the TOC's game-type lines cannot be matched to a client", async t => {
+    const root = await addon(t, {
+        "Demo.toc": "## AllowLoadGameType: vanilla\nDemo.xml\n",
+        "Demo.xml": ui('  <Frame name="DemoFrame"/>'),
+    });
+    // Without a client no file is known to load, so the names are kept rather than written as none.
+    await assert.rejects(createAddonGlobals(root, "Demo.toc", sdk),
+        /^Error: Select a WoW client: Demo\.toc has AllowLoadGameType or ExcludeLoadGameType, so no file was checked\. AddOn globals were not updated\.$/);
+    await fs.writeFile(path.join(root, "Demo.toc"), "## AllowLoadGameType: vanilla, futuregame\nDemo.xml\n");
+    await assert.rejects(createAddonGlobals(root, "Demo.toc", sdk, { client: "classic-era" }), /AddOn globals were not updated/);
+    await fs.writeFile(path.join(root, "Demo.toc"), "## AllowLoadGameType: vanilla\nDemo.xml\n");
+    assert.deepEqual((await createAddonGlobals(root, "Demo.toc", sdk, { client: "classic-era" })).globals, ["DemoFrame"]);
+    // A client the TOC excludes does load nothing, which is a known result.
+    const retail = await createAddonGlobals(root, "Demo.toc", sdk, { client: "retail" });
+    assert.deepEqual(retail.globals, []);
+    assert.ok(retail.notes.includes("The selected client does not load Demo.toc, so no file was checked."));
+});
+
+test("notes a dependency that the selected client does not load or that needs a client", async t => {
+    const parent = await addon(t, {
+        "Main/Main.toc": "## Dependencies: Dep\nMain.xml\n",
+        "Main/Main.xml": ui('  <Frame name="MainFrame"/>'),
+        "Dep/Dep.toc": "## AllowLoadGameType: mainline\nDep.xml\n",
+        "Dep/Dep.xml": ui('  <Frame name="DepFrame"/>'),
+    });
+    const main = path.join(parent, "Main");
+    const classic = await createAddonGlobals(main, "Main.toc", sdk, { client: "classic-era" });
+    assert.deepEqual(classic.globals, ["MainFrame"]);
+    assert.ok(classic.notes.includes("Dep: the selected client does not load Dep.toc, so its frames are not listed."), classic.notes.join("\n"));
+    const unselected = await createAddonGlobals(main, "Main.toc", sdk);
+    assert.deepEqual(unselected.globals, ["MainFrame"]);
+    assert.ok(unselected.notes.some(note => /^Dep: Dep\.toc has AllowLoadGameType or ExcludeLoadGameType and no WoW client is selected/.test(note)),
+        unselected.notes.join("\n"));
+    assert.deepEqual((await createAddonGlobals(main, "Main.toc", sdk, { client: "retail" })).globals, ["DepFrame", "MainFrame"]);
+});

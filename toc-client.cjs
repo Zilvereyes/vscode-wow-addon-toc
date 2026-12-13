@@ -45,25 +45,38 @@ function isActive(condition, family, game, locale) {
     return name === "allowloadgametype" ? matches : !matches;
 }
 
-function selectTocFileEntries({ metadata, entries }, settings) {
-    const { client, textLocale: locale } = normalizeTocSelection(settings);
+// Whether the selected client loads the TOC, by the TOC's own AllowLoadGameType and ExcludeLoadGameType lines:
+// "loads", "excluded", "no-client" when the TOC has such a line and no client is selected, or "unknown" when
+// a line cannot be matched, such as one with a condition, no value or an unknown game type.
+// Repeated unqualified game-type declarations append their allowed or excluded values.
+function tocLoadState(metadata, settings) {
+    const { client } = normalizeTocSelection(settings);
     const [family, game] = clients.get(client) ?? [];
-
-    // Repeated unqualified game-type declarations append their allowed or excluded values.
     const manifestConditions = new Map();
     for (const directive of metadata.directives) {
         const name = directive.normalizedName;
         if (!gameDirectives.has(name)) continue;
-        if (directive.conditions.length) return [];
+        if (directive.conditions.length) return "unknown";
         const values = directive.value.split(",").map(value => value.trim()).filter(Boolean);
-        if (!values.length) return [];
+        if (!values.length) return "unknown";
         const all = manifestConditions.get(name) ?? [];
         all.push(...values);
         manifestConditions.set(name, all);
     }
+    if (!manifestConditions.size) return "loads";
+    const known = [...manifestConditions.values()].flat().every(value => gameTypes.has(value.toLowerCase()));
+    if (!known) return "unknown";
+    if (!game) return "no-client";
     for (const [name, values] of manifestConditions) {
-        if (!isActive({ name, values }, family, game, locale)) return [];
+        if (!isActive({ name, values }, family, game)) return "excluded";
     }
+    return "loads";
+}
+
+function selectTocFileEntries({ metadata, entries }, settings) {
+    const { client, textLocale: locale } = normalizeTocSelection(settings);
+    const [family, game] = clients.get(client) ?? [];
+    if (tocLoadState(metadata, settings) !== "loads") return [];
 
     const variables = new Map([["Family", family], ["Game", game], ["TextLocale", locale]]);
     const selected = [];
@@ -81,4 +94,4 @@ function selectTocFileEntries({ metadata, entries }, settings) {
     return selected;
 }
 
-module.exports = { clientTocSuffixes, normalizeTocSelection, selectTocFileEntries };
+module.exports = { clientTocSuffixes, normalizeTocSelection, selectTocFileEntries, tocLoadState };

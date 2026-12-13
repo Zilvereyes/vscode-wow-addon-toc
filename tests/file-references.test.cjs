@@ -618,3 +618,37 @@ test("says so when a folder cannot be listed, but not when it does not exist", a
     assert.deepEqual(locked.files.map(row => row.status), ["missing", "found"]);
     assert.deepEqual(locked.notes, ["Upper/lower case is not compared in folders that cannot be listed."]);
 });
+
+test("the automatic check fails instead of reporting nothing when the TOC is missing or not a file", async t => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "wow-toc-missing-manifest-"));
+    t.after(() => fs.rm(root, { recursive: true, force: true }));
+    await fs.writeFile(path.join(root, "Demo.toc"), "Missing.lua\n");
+    await assert.rejects(findFileReferenceProblems(root, "Dmeo.toc", sdk),
+        { message: "Dmeo.toc was not found in the add-on folder, so no file was checked." });
+    await fs.mkdir(path.join(root, "Folder.toc"));
+    await assert.rejects(findFileReferenceProblems(root, "Folder.toc", sdk),
+        { message: "Folder.toc is not a regular file in the add-on folder, or it is a link, so no file was checked." });
+    const found = await findFileReferenceProblems(root, "Demo.toc", sdk);
+    assert.equal(found.missingByFile[0].missing[0].target.value, "Missing.lua");
+});
+
+test("notes a TOC whose game-type lines leave nothing to check for the selected client", async t => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "wow-toc-load-state-"));
+    t.after(() => fs.rm(root, { recursive: true, force: true }));
+    const check = async (toc, settings) => {
+        await fs.writeFile(path.join(root, "Demo.toc"), toc);
+        const notes = [];
+        const result = await findFileReferenceProblems(root, "Demo.toc", sdk, note => notes.push(note), settings);
+        return { missing: result.missingByFile.flatMap(item => item.missing.map(reference => reference.target.value)), notes };
+    };
+    assert.deepEqual(await check("## AllowLoadGameType: vanilla\nMissing.lua\n", {}), { missing: [],
+        notes: ["Select a WoW client: Demo.toc has AllowLoadGameType or ExcludeLoadGameType, so no file was checked."] });
+    assert.deepEqual(await check("## AllowLoadGameType: vanilla\nMissing.lua\n", { client: "classic-era" }),
+        { missing: ["Missing.lua"], notes: [] });
+    assert.deepEqual(await check("## ExcludeLoadGameType: vanilla\nMissing.lua\n", { client: "classic-era" }), { missing: [],
+        notes: ["The selected client does not load Demo.toc, so no file was checked."] });
+    assert.deepEqual(await check("## AllowLoadGameType: futuregame\nMissing.lua\n", { client: "classic-era" }), { missing: [],
+        notes: ["No file was checked, because the AllowLoadGameType or ExcludeLoadGameType lines of Demo.toc " +
+            "have a condition, no value or an unknown game type."] });
+    assert.deepEqual(await check("Missing.lua\n", {}), { missing: ["Missing.lua"], notes: [] });
+});
