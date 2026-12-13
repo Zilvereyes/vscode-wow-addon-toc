@@ -23,6 +23,18 @@ function selectedTests(names) {
     });
 }
 
+// Prints what the extension wrote to its output channels, which tells why a generated file was not updated.
+function printOutputChannels(profile) {
+    const logs = path.join(profile, "logs");
+    if (!fs.existsSync(logs)) return;
+    for (const entry of fs.readdirSync(logs, { recursive: true, withFileTypes: true })) {
+        const file = path.join(entry.parentPath, entry.name);
+        if (!entry.isFile() || !/output_logging_/.test(entry.parentPath) || !/^\d+-WoW TOC/.test(entry.name)) continue;
+        const text = fs.readFileSync(file, "utf8").trim();
+        if (text) console.error("--- " + entry.name + "\n" + text);
+    }
+}
+
 async function runOne(executable, test) {
     const run = fs.mkdtempSync(path.join(os.tmpdir(), "wow-toc-editor-"));
     const workspace = path.join(run, "!~Fixture");
@@ -56,6 +68,7 @@ async function runOne(executable, test) {
         });
     } catch (error) {
         console.error(test + " failed: " + error.message + "\nIts workspace and evidence are kept in " + run);
+        printOutputChannels(profile);
         return false;
     }
     try {

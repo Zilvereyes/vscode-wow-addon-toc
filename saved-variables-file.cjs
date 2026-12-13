@@ -25,16 +25,18 @@ function unsafePath(message = "Refusing to generate a file in Editor/LuaLS becau
 
 // Windows can refuse a rename for a moment while another process holds one of the files,
 // for example a virus scanner that reads a new file. Such a rename is tried again a few times.
+// beforeRetry runs after each wait and throws to stop, so a file changed during the wait is not replaced.
 const transientRenameErrors = new Set(["EPERM", "EACCES", "EBUSY"]);
 const renameDelays = [20, 50, 100, 200, 400];
 
-async function renameWithRetry(from, to) {
+async function renameWithRetry(from, to, beforeRetry) {
     for (let attempt = 0; ; attempt++) {
         try {
             return await fs.rename(from, to);
         } catch (error) {
             if (!transientRenameErrors.has(error.code) || attempt >= renameDelays.length) throw error;
             await new Promise(resolve => setTimeout(resolve, renameDelays[attempt]));
+            await beforeRetry?.();
         }
     }
 }
@@ -239,7 +241,10 @@ async function keepAsOnlyBackup(rootPath, layout, backup) {
         if (current.library !== layout.library) return backup;
         const fixed = current.target + ".bak";
         if (!await replaceableBackup(fixed)) return backup;
-        await renameWithRetry(backup, fixed);
+        await renameWithRetry(backup, fixed, async () => {
+            const again = await refreshedLayout(rootPath, layout.root, layout.filename);
+            if (again.library !== layout.library || !await replaceableBackup(fixed)) throw changedFile();
+        });
         return fixed;
     } catch {
         return backup;
@@ -278,7 +283,13 @@ async function replaceGeneratedFile(rootPath, filename, expectedBytes, replaceme
         await beforeReplace?.();
         // Renaming a same-directory staged file replaces the final entry instead of following it.
         try {
-            await renameWithRetry(staged, finalLayout.target);
+            // Before another try, the same checks as before the first one.
+            await renameWithRetry(staged, finalLayout.target, async () => {
+                const again = await refreshedLayout(rootPath, initial.root, filename);
+                await expectedTarget(again, expectedBytes);
+                if (again.library !== stagedLayout.library) throw changedFile();
+                await beforeReplace?.();
+            });
         } catch (error) {
             // The file was not replaced, so the backup written for this update is not needed. It has a name
             // that no other writer uses, in the folder that was just checked, like the staged file.

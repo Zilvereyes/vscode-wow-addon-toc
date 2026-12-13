@@ -350,3 +350,44 @@ test("the backup rename is tried again too", async t => {
     assert.deepEqual(await generatedEntries(root), ["SavedVariables.lua", "SavedVariables.lua.bak"]);
     assert.deepEqual(await fs.readFile(replaced.backup), versions[1]);
 });
+
+test("a file changed while a refused rename waits is not replaced on the next try", async t => {
+    const { root } = await workspace(t);
+    const first = Buffer.from(generatedHeader + "First = nil\n");
+    const edited = Buffer.from(generatedHeader + "Edited = nil\n");
+    await replaceSavedVariablesFile(root, undefined, first);
+    const target = path.join(root, "Editor", "LuaLS", "SavedVariables.lua");
+    const rename = fs.rename;
+    let refused = false;
+    t.mock.method(fs, "rename", async (from, to) => {
+        if (path.basename(to) === "SavedVariables.lua" && !refused) {
+            refused = true;
+            // The file is saved while the rename waits to be tried again.
+            await fs.writeFile(target, edited);
+            throw Object.assign(new Error("EPERM: rename refused"), { code: "EPERM" });
+        }
+        return rename(from, to);
+    });
+    let checks = 0;
+    await assert.rejects(replaceSavedVariablesFile(root, first, Buffer.from(generatedHeader + "Second = nil\n"),
+        { beforeReplace: async () => { checks++; } }), /changed during synchronization/);
+    assert.deepEqual(await fs.readFile(target), edited);
+    assert.deepEqual(await generatedEntries(root), ["SavedVariables.lua"]);
+    assert.equal(checks, 2);
+});
+
+test("beforeReplace runs again before a refused rename is tried again, and can cancel it", async t => {
+    const { root } = await workspace(t);
+    const first = Buffer.from(generatedHeader + "First = nil\n");
+    await replaceSavedVariablesFile(root, undefined, first);
+    failRenames(t, "SavedVariables.lua", ["EPERM"]);
+    let checks = 0;
+    await assert.rejects(replaceSavedVariablesFile(root, first, Buffer.from(generatedHeader + "Second = nil\n"), {
+        beforeReplace: async () => {
+            if (++checks === 3) throw new Error("edited in the editor");
+        },
+    }), /edited in the editor/);
+    assert.equal(checks, 3);
+    assert.deepEqual((await readSavedVariablesFile(root)).bytes, first);
+    assert.deepEqual(await generatedEntries(root), ["SavedVariables.lua"]);
+});
