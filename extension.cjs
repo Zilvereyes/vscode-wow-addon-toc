@@ -186,12 +186,9 @@ function activate(context) {
         }),
         { dispose: disposeWatchers });
     // Updates the file now for the folder of the active editor, the only folder, or a folder the user picks.
-    // Returns { written, globals } for tests and other callers.
+    // Returns { written, globals } for tests and other callers. The extension does not run in Restricted Mode,
+    // so the workspace is always trusted here.
     async function updateAddonGlobalsNow() {
-        if (!vscode.workspace.isTrusted) {
-            vscode.window.showWarningMessage("Trust this workspace to generate AddOn globals for LuaLS.");
-            return undefined;
-        }
         const folders = vscode.workspace.workspaceFolders ?? [];
         const editor = vscode.window.activeTextEditor;
         const folder = (editor && vscode.workspace.getWorkspaceFolder(editor.document.uri)) ??
