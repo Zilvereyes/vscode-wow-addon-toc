@@ -279,3 +279,43 @@ test("a failed run does not stop the queue, and its caller sees the error", asyn
     await assert.rejects(failed, /changed/);
     assert.equal(await next, "ok");
 });
+
+test("a serial run survives an error from onError itself", async () => {
+    let count = 0;
+    const runner = createSerialRun(async () => {
+        if (++count === 1) throw new Error("first failed");
+    }, { delayMs: 5, onError: () => { throw new Error("reporting failed"); } });
+    runner.schedule();
+    await until(() => count === 1, "first run");
+    runner.schedule();
+    await until(() => count === 2, "second run after the failed report");
+    runner.dispose();
+});
+
+test("only created or deleted paths that a TOC or XML file can name start a check", async () => {
+    const fake = fakeVscode();
+    const root = path.resolve("/addon");
+    const folder = { name: "Demo", uri: fake.uri(root) };
+    const manifest = fake.uri(path.join(root, "Demo.toc"));
+    let calls = 0;
+    const findProblems = async () => { ++calls; return { missingByFile: [], parserErrors: [] }; };
+    const watch = watchXmlReferences(fake.vscode, folder, manifest, { appendLine() {} },
+        { source: "Test Source", sdk: "sdk", delayMs: 5, findProblems });
+    await until(() => calls === 1, "first check");
+    const event = (kind, ...parts) => fake.listeners[kind][0](fake.uri(path.join(root, ...parts)));
+    event("create", ".git", "index.lock");
+    event("delete", ".git", "refs", "heads", "main");
+    event("create", "node_modules", "package", "lib");
+    event("create", "Editor", "LuaLS", ".AddOnGlobals.lua.5f0c.tmp");
+    event("create", "Editor", "LuaLS", "AddOnGlobals.lua.bak");
+    event("delete", "Media", "Icon.tga");
+    fake.listeners.create[0](fake.uri(path.resolve("/other", "Core.lua")));
+    await wait(30);
+    assert.equal(calls, 1, "ignored paths start no check");
+    for (const [kind, ...parts] of [["create", "Core.LUA"], ["delete", "Frames", "Main.xml"], ["create", "Other.toc"], ["delete", "Libs"]]) {
+        const before = calls;
+        event(kind, ...parts);
+        await until(() => calls === before + 1, parts.join("/"));
+    }
+    watch.dispose();
+});

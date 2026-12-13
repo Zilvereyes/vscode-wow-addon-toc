@@ -618,3 +618,16 @@ test("says so when a folder cannot be listed, but not when it does not exist", a
     assert.deepEqual(locked.files.map(row => row.status), ["missing", "found"]);
     assert.deepEqual(locked.notes, ["Upper/lower case is not compared in folders that cannot be listed."]);
 });
+
+test("names a TOC that is not valid UTF-8, and notes an XML file that is not", async t => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "wow-toc-utf8-"));
+    t.after(() => fs.rm(root, { recursive: true, force: true }));
+    await fs.writeFile(path.join(root, "Bad.toc"), Buffer.from("## Title: Caf\xe9\n", "latin1"));
+    await assert.rejects(findFileReferenceProblems(root, "Bad.toc", sdk),
+        { code: "ERR_ENCODING_INVALID_ENCODED_DATA", message: "Bad.toc is not valid UTF-8." });
+    await fs.writeFile(path.join(root, "Demo.toc"), "Bad.xml\n");
+    await fs.writeFile(path.join(root, "Bad.xml"), Buffer.from("<Ui><!-- caf\xe9 --></Ui>\n", "latin1"));
+    const notes = [];
+    await findFileReferenceProblems(root, "Demo.toc", sdk, note => notes.push(note));
+    assert.deepEqual(notes, ["Bad.xml: unable to read XML (ERR_ENCODING_INVALID_ENCODED_DATA)."]);
+});

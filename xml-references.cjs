@@ -334,7 +334,13 @@ async function inspectAddonSources(directory, manifestName, sdk, settings = {}, 
             totalBytes += length;
             // Read by callers that share one byte budget across several checks.
             result.bytesRead = totalBytes;
-            return decoder.decode(Buffer.concat(chunks, length));
+            try {
+                return decoder.decode(Buffer.concat(chunks, length));
+            } catch (error) {
+                // The decoder's own message does not say which file. The name is relative to the add-on folder.
+                if (error.code !== "ERR_ENCODING_INVALID_ENCODED_DATA") throw error;
+                throw Object.assign(new Error(name + " is not valid UTF-8."), { code: error.code });
+            }
         } finally {
             await handle.close();
         }

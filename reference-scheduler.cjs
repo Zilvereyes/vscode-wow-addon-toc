@@ -59,7 +59,12 @@ function createSerialRun(run, { delayMs = 200, onError = () => {} } = {}) {
                     try {
                         await run();
                     } catch (error) {
-                        onError(error);
+                        // An error from onError itself must not reject the chain, which would skip every later run.
+                        try {
+                            onError(error);
+                        } catch {
+                            // Nothing else can report it.
+                        }
                     }
                 });
             }, delayMs);
@@ -176,9 +181,24 @@ function watchXmlReferences(vscode, folder, manifest, output, options) {
         if (isSameFile(uri, manifest, platform) || /\.xml$/i.test(relative)) schedule();
     }
 
+    // A created or deleted path matters when a TOC or XML file can name it, or it is a folder that can hold such a
+    // file. Paths in .git and node_modules, and files of other types, such as the temporary and backup files of the
+    // generated editor files, start no check. A folder whose name has a dot, such as Lib.v2, is taken for a file of
+    // another type, so its creation or removal is noticed at the next change to the TOC or an XML file.
+    function structureChanged(uri) {
+        if (uri.scheme !== "file") return;
+        const relative = path.relative(folder.uri.fsPath, uri.fsPath);
+        if (!relative || path.isAbsolute(relative) || relative === ".." || relative.startsWith(".." + path.sep)) return;
+        const parts = relative.split(path.sep);
+        if (parts.some(part => /^(?:\.git|node_modules)$/i.test(part))) return;
+        const extension = /\.([^.]+)$/.exec(parts.at(-1))?.[1];
+        if (extension !== undefined && !/^(?:lua|xml|toc)$/i.test(extension)) return;
+        schedule();
+    }
+
     const events = [
-        watcher.onDidCreate(schedule),
-        watcher.onDidDelete(schedule),
+        watcher.onDidCreate(structureChanged),
+        watcher.onDidDelete(structureChanged),
         watcher.onDidChange(sourceChanged),
         vscode.workspace.onDidSaveTextDocument(document => sourceChanged(document.uri)),
     ];

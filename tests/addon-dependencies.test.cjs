@@ -107,7 +107,8 @@ test("reads the TOC under the reference check's limits and decoding", async t =>
     });
     const demo = path.join(root, "Demo");
     // Invalid UTF-8 is refused, as the reference check refuses it, instead of being replaced.
-    await assert.rejects(readAddonDependencies(demo, "Bad.toc", sdk), { code: "ERR_ENCODING_INVALID_ENCODED_DATA" });
+    await assert.rejects(readAddonDependencies(demo, "Bad.toc", sdk),
+        { code: "ERR_ENCODING_INVALID_ENCODED_DATA", message: "Bad.toc is not valid UTF-8." });
     await assert.rejects(readAddonDependencies(demo, "Demo.toc", sdk, {}, { limits: { maxFileBytes: 20 } }),
         /Demo\.toc is larger than 20 bytes\./);
     await assert.rejects(readAddonDependencies(demo, "Demo.toc", sdk, {}, { limits: { maxTocLines: 2 } }),
@@ -160,4 +161,15 @@ test("refuses a TOC with errors", async t => {
     const root = await addons(t, { "Demo/Demo.toc": "## Title [Unrecognized]: Test\n" });
     await assert.rejects(readAddonDependencies(path.join(root, "Demo"), "Demo.toc", sdk), /Demo\.toc contains errors\./);
     await assert.rejects(readAddonDependencies(path.join(root, "Demo"), "Missing.toc", sdk), { code: "ENOENT" });
+});
+
+test("names a dependency TOC that more than one file matches when case is ignored", async t => {
+    // A name written exactly as the TOC wants it is chosen, so neither file here is spelled Lib.toc.
+    const root = await addons(t, { "Demo/Demo.toc": "## Dependencies: Lib\n", "Lib/LIB.toc": "## Title: Lib\n" });
+    const caseSensitive = await fs.writeFile(path.join(root, "Lib", "lib.toc"), "## Title: lib\n", { flag: "wx" })
+        .then(() => true, () => false);
+    if (!caseSensitive) return t.skip("needs a file system that tells upper and lower case apart");
+    const [lib] = (await readAddonDependencies(path.join(root, "Demo"), "Demo.toc", sdk)).found;
+    assert.equal(lib.manifest, undefined);
+    assert.equal(lib.ambiguousManifest, "Lib.toc");
 });
