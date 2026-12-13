@@ -1,6 +1,6 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
-const { selectTocFileEntries } = require("./toc-client.cjs");
+const { selectTocFileEntries, tocSelectionProblem } = require("./toc-client.cjs");
 
 const namespaceUri = "http://www.blizzard.com/wow/ui/";
 const element = localName => ({ namespaceUri, localName });
@@ -371,6 +371,12 @@ async function inspectAddonSources(directory, manifestName, sdk, settings = {}, 
     }
 
     result.savedVariables = parsed.metadata.savedVariableDeclarations;
+    // A TOC that does not load for the selected client, or cannot be judged, is not an add-on without files.
+    const selectionProblem = tocSelectionProblem(parsed.metadata, settings);
+    if (selectionProblem) {
+        result.selectionProblem = selectionProblem;
+        result.notes.push(selectionProblem + " No file was checked.");
+    }
     const selected = selectTocFileEntries(parsed, settings);
     result.skippedTocEntries = parsed.metadata.fileEntries.length - selected.length;
     const expandedXml = new Set();
@@ -549,6 +555,7 @@ async function findFileReferenceProblems(directory, manifestName, sdk, report = 
         missingByFile: [...missingByFile].map(([file, missing]) => ({ file, missing })),
         wrongCaseByFile: [...wrongCaseByFile].map(([file, wrongCase]) => ({ file, wrongCase })),
         parserErrors,
+        selectionProblem: result.selectionProblem,
         truncated: result.truncated,
         truncationMessage: result.truncationMessage,
     };

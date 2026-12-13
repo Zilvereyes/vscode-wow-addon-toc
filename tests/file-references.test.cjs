@@ -224,15 +224,39 @@ test("keeps denied references unverifiable and skips unknown client conditions",
     }
 });
 
+test("a TOC that the client selection skips says why instead of reporting no problems", async t => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "wow-reference-selection-"));
+    t.after(() => fs.rm(root, { recursive: true, force: true }));
+    const check = async (toc, settings) => {
+        await fs.writeFile(path.join(root, "Demo.toc"), toc + "Missing.lua\n");
+        const notes = [];
+        const problems = await findFileReferenceProblems(root, "Demo.toc", sdk, note => notes.push(note), settings);
+        return [problems.selectionProblem, problems.missingByFile.length, notes];
+    };
+    const noClient = "The TOC loads only for some game types, and no WoW client is selected in the settings.";
+    assert.deepEqual(await check("## AllowLoadGameType: mainline\n", {}), [noClient, 0, [noClient + " No file was checked."]]);
+    assert.deepEqual(await check("## ExcludeLoadGameType: vanilla\n", {}), [noClient, 0, [noClient + " No file was checked."]]);
+    assert.equal((await check("## AllowLoadGameType: mainline\n", { client: "classic-era" }))[0],
+        "The TOC does not load for the selected client (classic-era).");
+    assert.equal((await check("## AllowLoadGameType: future\n", { client: "retail" }))[0],
+        "The TOC names a game type that this check does not know.");
+    assert.equal((await check("## AllowLoadGameType [AllowLoadTextLocale enUS]: mainline\n", { client: "retail" }))[0],
+        "The TOC has a AllowLoadGameType line that this check cannot evaluate.");
+    // A TOC that loads for the client, or has no game types, is checked as before.
+    assert.deepEqual(await check("## AllowLoadGameType: mainline\n", { client: "retail" }), [undefined, 1, []]);
+    assert.deepEqual(await check("", {}), [undefined, 1, []]);
+});
+
 test("bounds automatic diagnostic traversal", async t => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "wow-toc-diagnostic-limit-"));
     t.after(() => fs.rm(root, { recursive: true, force: true }));
     const entries = Array.from({ length: 10001 }, (_, index) => "Missing" + index + ".lua");
     await fs.writeFile(path.join(root, "Demo.toc"), entries.join("\n"));
 
-    // The SDK output limit would stop first. This test is about the file reference limit.
+    // The SDK output limit would stop first, and the time limit can on a busy machine.
+    // This test is about the file reference limit.
     const result = await inspectAddonSources(root, "Demo.toc", sdk, {},
-        { repeatIncludes: false, limits: { maxParserItems: 30000 } });
+        { repeatIncludes: false, limits: { maxParserItems: 30000, maxElapsedMs: 120000 } });
     assert.equal(result.files.length, 10000);
     assert.equal(result.truncated, true);
     assert.deepEqual(result.notes, ["Reference check stopped after 10000 file references."]);

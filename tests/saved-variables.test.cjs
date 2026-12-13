@@ -248,13 +248,41 @@ test("beforeReplace runs before the backup and right before the rename, and can 
     }), /unsaved edit/);
     assert.equal(calls, 2);
     assert.deepEqual((await readSavedVariablesFile(root)).bytes, first);
-    assert.equal((await backups()).length, 1);
+    // The backup written for the cancelled update is removed, so no <name>.lua.<id>.bak is left behind.
+    assert.deepEqual(await backups(), []);
     assert.deepEqual((await fs.readdir(library)).filter(name => name.endsWith(".tmp")), []);
 
     calls = 0;
     await replaceSavedVariablesFile(root, first, second, { beforeReplace: async () => { calls++; } });
     assert.equal(calls, 2);
     assert.deepEqual((await readSavedVariablesFile(root)).bytes, second);
+    assert.deepEqual(await backups(), ["SavedVariables.lua.bak"]);
+});
+
+test("an update that stops after the backup is written, before the rename, leaves no backup", async t => {
+    const { root } = await workspace(t);
+    const library = path.join(root, "Editor", "LuaLS");
+    const first = Buffer.from(generatedHeader + "First = nil\n");
+    await replaceSavedVariablesFile(root, undefined, first);
+    // The file changes on disk after the backup is written, so the check before the staged file fails.
+    const changed = Buffer.from(generatedHeader + "Changed = nil\n");
+    const open = fs.open;
+    let backupWritten = false;
+    fs.open = async (file, ...rest) => {
+        const handle = await open(file, ...rest);
+        if (/\.[0-9a-f-]{36}\.bak$/.test(String(file))) {
+            backupWritten = true;
+            await fs.writeFile(path.join(library, "SavedVariables.lua"), changed);
+        }
+        return handle;
+    };
+    t.after(() => { fs.open = open; });
+    await assert.rejects(() => replaceSavedVariablesFile(root, first, Buffer.from(generatedHeader + "Second = nil\n")),
+        /changed during synchronization/);
+    fs.open = open;
+    assert.ok(backupWritten);
+    assert.deepEqual((await readSavedVariablesFile(root)).bytes, changed);
+    assert.deepEqual((await fs.readdir(library)).sort(), ["SavedVariables.lua"]);
 });
 
 test("the last beforeReplace check is the final step before the rename", async t => {

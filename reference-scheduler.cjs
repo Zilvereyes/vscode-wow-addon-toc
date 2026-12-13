@@ -119,7 +119,7 @@ function watchXmlReferences(vscode, folder, manifest, output, options) {
     const runner = createLatestRun(async ({ signal, isCurrent }) => {
         const notes = [];
         try {
-            const { missingByFile, wrongCaseByFile = [], parserErrors, truncationMessage } = await findProblems(folder.uri.fsPath,
+            const { missingByFile, wrongCaseByFile = [], parserErrors, truncationMessage, selectionProblem } = await findProblems(folder.uri.fsPath,
                 manifestName, sdk, message => notes.push(message), settings, { signal });
             if (!isCurrent()) return;
             for (const note of notes) output.appendLine(folder.name + ": " + note);
@@ -138,6 +138,12 @@ function watchXmlReferences(vscode, folder, manifest, output, options) {
             }
             const manifestDiagnostics = parserErrors.map(issue =>
                 diagnostic(issue.source.range, issue.message, vscode.DiagnosticSeverity.Error, issue.code));
+            // Without this, a TOC that is not checked for the selected client looks like one without problems.
+            if (selectionProblem) {
+                const start = { line: 0, column: 0 };
+                manifestDiagnostics.push(diagnostic({ start, end: start }, selectionProblem + " No file was checked.",
+                    vscode.DiagnosticSeverity.Information, "WOWTOC004"));
+            }
             if (truncationMessage) {
                 const start = { line: 0, column: 0 };
                 manifestDiagnostics.push(diagnostic({ start, end: start }, truncationMessage,
