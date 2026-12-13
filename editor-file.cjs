@@ -47,15 +47,24 @@ async function syncGeneratedFile(vscode, folder, filename, header, text, { isCur
     // Unsaved changes in an editor win. A document without them may still show the text before the last
     // update, because VS Code reloads it from disk a moment later, so the file on disk is what is compared.
     const document = await vscode.workspace.openTextDocument(target);
-    if (document.isDirty) throw changed();
+    let version = document.version;
+    // A new version of the document is either VS Code reloading the file as it was read, which is fine,
+    // or an edit, saved or not, which stops the update.
+    const unchanged = () => {
+        if (document.isDirty) return false;
+        if (document.version === version) return true;
+        if (document.getText().replace(/\r\n/g, "\n") !== normalized) return false;
+        version = document.version;
+        return true;
+    };
+    if (!unchanged()) throw changed();
     const disk = (await readGeneratedFile(folder.uri.fsPath, filename)).bytes;
-    if (document.isDirty || !disk || !Buffer.from(disk).equals(previousBytes)) throw changed();
+    if (!unchanged() || !disk || !Buffer.from(disk).equals(previousBytes)) throw changed();
     // Checked again by the writer before the backup and right before the rename,
-    // so an edit made while the files are written is not lost. An edit that is saved changes the file on disk,
-    // which the writer checks too.
+    // so an edit made while the files are written is not lost.
     const beforeReplace = async () => {
         stale();
-        if (document.isDirty) throw changed();
+        if (!unchanged()) throw changed();
     };
     await replaceGeneratedFile(folder.uri.fsPath, filename, previousBytes, encoder.encode(text), { beforeReplace });
     return true;

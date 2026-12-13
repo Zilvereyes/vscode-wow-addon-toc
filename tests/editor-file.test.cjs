@@ -58,6 +58,31 @@ test("an edit made while the file is written stops the update", async t => {
     assert.equal(await fs.readFile(folder.file, "utf8"), header + "First = nil\n");
 });
 
+test("an edit that is saved while the file is written stops the update", async t => {
+    const folder = await folderWith(t, header + "First = nil\n");
+    const open = document(header + "First = nil\n");
+    let reads = 0;
+    // After the first check the user types and saves: the version changes, and the document is not dirty.
+    Object.defineProperty(open, "version", { get: () => reads > 1 ? 2 : 1 });
+    open.getText = () => reads > 1 ? header + "First = nil\n-- mine\n" : header + "First = nil\n";
+    Object.defineProperty(open, "isDirty", { get: () => { reads++; return false; } });
+    await assert.rejects(syncGeneratedFile(fakeVscode(open), folder, "Test.lua", header, header + "Second = nil\n"),
+        /changed during synchronization/);
+    assert.equal(await fs.readFile(folder.file, "utf8"), header + "First = nil\n");
+});
+
+test("a document that VS Code reloads from disk while the file is written does not stop the update", async t => {
+    const folder = await folderWith(t, header + "Second = nil\n");
+    const open = document(header + "First = nil\n");
+    let reads = 0;
+    // The document still shows the older text, then VS Code reloads it to the file on disk.
+    Object.defineProperty(open, "version", { get: () => reads > 1 ? 2 : 1 });
+    open.getText = () => reads > 1 ? header + "Second = nil\n" : header + "First = nil\n";
+    Object.defineProperty(open, "isDirty", { get: () => { reads++; return false; } });
+    assert.equal(await syncGeneratedFile(fakeVscode(open), folder, "Test.lua", header, header + "Third = nil\n"), true);
+    assert.equal(await fs.readFile(folder.file, "utf8"), header + "Third = nil\n");
+});
+
 test("a hand-written file is not replaced", async t => {
     const folder = await folderWith(t, "-- mine\nMine = nil\n");
     await assert.rejects(syncGeneratedFile(fakeVscode(document("-- mine\nMine = nil\n")), folder, "Test.lua", header,
