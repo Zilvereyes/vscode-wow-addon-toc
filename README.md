@@ -1,7 +1,7 @@
 # vscode-wow-addon-toc for VS Code
 
 [![The MIT License](https://img.shields.io/badge/license-MIT-orange.svg?style=flat-square)](http://opensource.org/licenses/MIT)
-[![GitHub](https://img.shields.io/github/release/Stanzilla/vscode-wow-toc.svg?style=flat-square)](https://github.com/Stanzilla/vscode-wow-toc/releases)
+[![GitHub](https://img.shields.io/github/release/Zilvereyes/vscode-wow-addon-toc.svg?style=flat-square)](https://github.com/Zilvereyes/vscode-wow-addon-toc/releases)
 
 This World of Warcraft addon developer toolset for VS Code includes a .toc file grammar and colorization.
 
@@ -23,8 +23,11 @@ This repository is the source of the code the two extensions share: the grammar,
 
 ## Features
 
-* `.toc` file colorization
-* starting point snippet
+* `.toc` file colorization, with the **WoW TOC Theme** color theme
+* a starting point snippet for a new TOC (`toc`)
+* TOC and XML file reference warnings for the selected WoW client and text locale
+* **WoW TOC: Check AddOn**, a report of an add-on's SavedVariables and the Lua and XML files it loads
+* `Editor/LuaLS/SavedVariables.lua` and `Editor/LuaLS/AddOnGlobals.lua`, which tell LuaLS the add-on's SavedVariables and XML frame names
 
 ### Grammars
 
