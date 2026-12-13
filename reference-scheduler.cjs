@@ -1,7 +1,7 @@
 // This file is shared with wow-addon-dev. Extension-specific names, settings and the vscode module come from
 // the caller, so the same file works in both extensions and in tests.
 const path = require("node:path");
-const { findFileReferenceProblems } = require("./xml-references.cjs");
+const { escapeInline, findFileReferenceProblems } = require("./xml-references.cjs");
 
 /**
  * Runs only the latest request. Requests within delayMs start one run. A new request aborts the running one,
@@ -125,12 +125,12 @@ function watchXmlReferences(vscode, folder, manifest, output, options) {
             for (const note of notes) output.appendLine(folder.name + ": " + note);
             const entries = missingByFile.map(({ file, missing }) => [vscode.Uri.file(file), missing.map(reference =>
                 diagnostic(reference.target.source.range,
-                    "Missing " + referenceLabels[reference.kind] + " file: " + reference.target.value,
+                    "Missing " + referenceLabels[reference.kind] + " file: " + escapeInline(reference.target.value),
                     vscode.DiagnosticSeverity.Warning, "WOWTOC001"))]);
             for (const { file, wrongCase } of wrongCaseByFile) {
                 const items = wrongCase.map(reference => diagnostic(reference.target.source.range,
-                    "Upper/lower case differs in " + referenceLabels[reference.kind] + " file: " + reference.target.value +
-                    " is named " + reference.actual, vscode.DiagnosticSeverity.Warning, "WOWTOC003"));
+                    "Upper/lower case differs in " + referenceLabels[reference.kind] + " file: " + escapeInline(reference.target.value) +
+                    " is named " + escapeInline(reference.actual), vscode.DiagnosticSeverity.Warning, "WOWTOC003"));
                 const uri = vscode.Uri.file(file);
                 const existing = entries.find(([entry]) => entry.toString() === uri.toString());
                 if (existing) existing[1].push(...items);

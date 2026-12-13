@@ -117,6 +117,15 @@ function estimateTocItems(text) {
     return items;
 }
 
+// Control and direction characters, shown as \uXXXX so that a path cannot make a message seem to name
+// another file.
+const inlineControlsPattern = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/gu;
+
+function escapeInline(value) {
+    return String(value).replace(inlineControlsPattern, character =>
+        "\\u" + character.codePointAt(0).toString(16).toUpperCase().padStart(4, "0"));
+}
+
 function relativeParts(value) {
     if (!value || value !== value.trim() || /[\u0000-\u001f<>:"|?*\[\]]/.test(value)) return undefined;
     const parts = value.split(/[\\/]/);
@@ -545,4 +554,5 @@ async function findFileReferenceProblems(directory, manifestName, sdk, report = 
     };
 }
 
-module.exports = { countLines, defaultSecurityLimits, estimateTocItems, findFileReferenceProblems, frameElementNames, inspectAddonSources };
+module.exports = { countLines, defaultSecurityLimits, escapeInline, estimateTocItems, findFileReferenceProblems, frameElementNames,
+    inspectAddonSources };
