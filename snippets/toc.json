@@ -2,7 +2,7 @@
 	"WoW TOC": {
 		"prefix": "toc",
 		"body": [
-			"## Interface: ${1:70100}",
+			"## Interface: ${1:INTERFACE_VERSION}",
 			"## Title: ${2:AddonName}",
 			"## Notes: ${3:Small Addon Description}",
 			"## Author: ${4:Your Name}",
@@ -12,6 +12,6 @@
 			"${2}.lua",
 			""
 		],
-		"description": "Basic WoW TOC file definition"
+		"description": "Basic WoW TOC file definition. In the game, /dump select(4, GetBuildInfo()) prints the client's interface version."
 	}
 }

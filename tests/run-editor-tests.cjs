@@ -7,6 +7,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { downloadAndUnzipVSCode, runTests } = require("@vscode/test-electron");
+const { sdkBundleProblem } = require("./sdk-bundle.cjs");
 
 const vscodeVersion = "1.150.0";
 const root = path.join(__dirname, "..");
@@ -90,6 +91,9 @@ async function runOne(executable, test) {
 
 async function main(names) {
     const tests = selectedTests(names);
+    // The extension loads dist/sdk.cjs, so a bundle from another SDK revision is refused before VS Code starts.
+    const problem = sdkBundleProblem();
+    if (problem) throw new Error(problem);
     const executable = process.env.WOW_VSCODE_EXECUTABLE || await downloadAndUnzipVSCode(vscodeVersion);
     const failed = [];
     for (const test of tests) {

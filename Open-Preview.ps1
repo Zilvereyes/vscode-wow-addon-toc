@@ -38,12 +38,16 @@ if ($Verify) {
             throw "VS Code verification failed (exit $($process.ExitCode)). Profile: $profileRoot"
         }
         Get-Content -LiteralPath $receipt -Raw
+        # A failed verification keeps the profile for investigation, as the messages above say. A passed one does not.
+        Remove-Item -LiteralPath $profileRoot -Recurse -Force -ErrorAction SilentlyContinue
     } finally {
         Remove-Item Env:WOW_TOC_TEST_RECEIPT -ErrorAction SilentlyContinue
     }
     return
 }
 
+# The preview window keeps using its profile after this script ends, so it is not removed here. Delete the
+# wow-toc-preview-* folders in the temporary folder once those windows are closed.
 $arguments += Join-Path $PSScriptRoot 'tests\fixtures\Preview.toc'
 & $code @arguments
 if ($LASTEXITCODE -ne 0) {
