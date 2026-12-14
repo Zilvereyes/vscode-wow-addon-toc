@@ -530,6 +530,13 @@ async function findFileReferenceProblems(directory, manifestName, sdk, report = 
     const limits = securityLimits(options.limits);
     const result = await inspectAddonSources(directory, manifestName, sdk, settings, { ...options, repeatIncludes: false, limits });
     if (result.cancelled) return { missingByFile: [], wrongCaseByFile: [], parserErrors: [], cancelled: true };
+    // Without a TOC there is nothing to check, which is not the same as finding no problem.
+    if (result.manifestStatus === "missing") {
+        throw new Error(manifestName + " was not found in the add-on folder, so no file was checked.");
+    }
+    if (result.manifestStatus === "unverifiable") {
+        throw new Error(manifestName + " is not a regular file in the add-on folder, or it is a link, so no file was checked.");
+    }
     const maxProblemDiagnostics = Math.max(0, limits.maxDiagnostics - 1);
     const parserErrors = result.parserErrors.slice(0, maxProblemDiagnostics);
     if (parserErrors.length !== result.parserErrors.length) {
