@@ -228,6 +228,11 @@ async function lookup(root, value, relativeDirectory = ".", signal, listings) {
         checkCancellation(signal);
         // A link can change path resolution or leave the selected add-on.
         if (item.isSymbolicLink()) return { status: "unverifiable" };
+        // Hard links are followed on purpose: a hard link has no target path, so it reads the same bytes
+        // as the file at this path, and only references and frame names are taken from it. Aliases in the
+        // add-on are one file, by device and inode below. The other names of a file cannot be found, so a
+        // name outside the add-on cannot be told apart from one inside it. The SavedVariables manifest
+        // reader refuses hard links, because it confines reads to the workspace.
         if (index === segments.length - 1) {
             if (!item.isFile()) return { status: "unverifiable" };
             // Device and inode collapse path aliases to one physical-file identity on every platform.
