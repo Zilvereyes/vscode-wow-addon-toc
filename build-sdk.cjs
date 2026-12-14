@@ -12,6 +12,10 @@ const version = require(path.join(sdk, "package.json")).version;
 if (revision !== pin.revision || version !== pin.version) {
     throw new Error("Expected wow-addon-sdk " + pin.version + " at " + pin.revision);
 }
+// The bundle is built from the checkout's files, so a change to a tracked file would not match the pinned revision.
+// Build output is untracked, so building the SDK does not count as a change.
+const changed = execFileSync("git", ["-C", sdk, "status", "--porcelain", "--untracked-files=no"], { encoding: "utf8" }).trim();
+if (changed) throw new Error("The wow-addon-sdk checkout has local changes to tracked files:\n" + changed);
 const entry = name => JSON.stringify(path.join(sdk, "packages", name, "dist", "index.js"));
 const source = "export {parseToc} from " + entry("toc-parser") + ";\n"
     + "export {toGlobalDeclarations} from " + entry("toc-metadata-adapter") + ";\n"
