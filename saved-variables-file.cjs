@@ -271,10 +271,12 @@ async function replaceGeneratedFile(rootPath, filename, expectedBytes, replaceme
         await writeExclusive(rootPath, layout, backup, expectedBytes, mode);
     }
 
-    const stagedLayout = await refreshedLayout(rootPath, initial.root, filename);
-    await expectedTarget(stagedLayout, expectedBytes);
-    const staged = path.join(stagedLayout.library, "." + filename + "." + randomUUID() + ".tmp");
+    let staged;
+    let replaced = false;
     try {
+        const stagedLayout = await refreshedLayout(rootPath, initial.root, filename);
+        await expectedTarget(stagedLayout, expectedBytes);
+        staged = path.join(stagedLayout.library, "." + filename + "." + randomUUID() + ".tmp");
         await writeExclusive(rootPath, stagedLayout, staged, replacementBytes, mode);
         const finalLayout = await refreshedLayout(rootPath, initial.root, filename);
         await expectedTarget(finalLayout, expectedBytes);
@@ -282,28 +284,29 @@ async function replaceGeneratedFile(rootPath, filename, expectedBytes, replaceme
         // Last, so an edit made while the checks above wait on the file system is still caught.
         await beforeReplace?.();
         // Renaming a same-directory staged file replaces the final entry instead of following it.
-        try {
-            // Before another try, the same checks as before the first one.
-            await renameWithRetry(staged, finalLayout.target, async () => {
-                const again = await refreshedLayout(rootPath, initial.root, filename);
-                await expectedTarget(again, expectedBytes);
-                if (again.library !== stagedLayout.library) throw changedFile();
-                await beforeReplace?.();
-            });
-        } catch (error) {
-            // The file was not replaced, so the backup written for this update is not needed. It has a name
-            // that no other writer uses, in the folder that was just checked, like the staged file.
-            if (backup) await fs.unlink(backup).catch(() => {});
-            throw error;
-        }
+        // Before another try, the same checks as before the first one.
+        await renameWithRetry(staged, finalLayout.target, async () => {
+            const again = await refreshedLayout(rootPath, initial.root, filename);
+            await expectedTarget(again, expectedBytes);
+            if (again.library !== stagedLayout.library) throw changedFile();
+            await beforeReplace?.();
+        });
+        replaced = true;
         const completed = await readTarget(finalLayout);
         if (!completed || !Buffer.from(completed.bytes).equals(Buffer.from(replacementBytes))) throw changedFile();
         return { path: finalLayout.target, backup: backup && await keepAsOnlyBackup(rootPath, finalLayout, backup) };
+    } catch (error) {
+        // When the update stops before the file is replaced, for example for an edit made during it, the backup
+        // written for it is not needed. It has a name that no other writer uses, in the folder that was checked.
+        if (backup && !replaced) await fs.unlink(backup).catch(() => {});
+        throw error;
     } finally {
-        try {
-            await fs.unlink(staged);
-        } catch (error) {
-            if (error.code !== "ENOENT") throw error;
+        if (staged) {
+            try {
+                await fs.unlink(staged);
+            } catch (error) {
+                if (error.code !== "ENOENT") throw error;
+            }
         }
     }
 }

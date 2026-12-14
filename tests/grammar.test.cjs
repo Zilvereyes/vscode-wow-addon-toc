@@ -74,6 +74,29 @@ test("conditions and file variables work in the same file entry", () => {
     expectScope("## Notes: [Game] and [AllowLoadGameType classic]", "[Game]", "string.value.toc");
 });
 
+test("ExcludeLoadGameType and directive conditions are valid metadata", () => {
+    expectScope("## ExcludeLoadGameType: vanilla", "ExcludeLoadGameType", "entity.name.tag.toc");
+    expectScope("## ExcludeLoadGameType: vanilla", "vanilla", "string.value.toc");
+    const interfaceLine = "## Interface [AllowLoadGameType mainline]: 110200";
+    expectScope(interfaceLine, "##", "punctuation.definition.metadata.toc");
+    expectScope(interfaceLine, "Interface", "entity.name.tag.toc");
+    expectScope(interfaceLine, "AllowLoadGameType", "keyword.tag.conditional.toc");
+    expectScope(interfaceLine, "mainline", "string.unquoted.conditional-value.toc");
+    expectScope(interfaceLine, ":", "punctuation.separator.key-value.toc");
+    expectScope(interfaceLine, "110200", "string.value.toc");
+    const twoConditions = "## Title[ExcludeLoadGameType vanilla] [AllowLoadTextLocale deDE]: Hallo";
+    expectScope(twoConditions, "ExcludeLoadGameType", "keyword.tag.conditional.toc");
+    expectScope(twoConditions, "deDE", "string.unquoted.conditional-value.toc");
+    expectScope(twoConditions, "Hallo", "string.value.toc");
+    expectScope("## Title-deDE [AllowLoadGameType mainline]: Hallo", "deDE", "entity.name.tag.localized-code.toc", INITIAL, 9);
+    expectScope("## Title-deDE [AllowLoadGameType mainline]: Hallo", "mainline", "string.unquoted.conditional-value.toc");
+    expectScope("## X-Website [AllowLoadGameType mainline]: example.org", "X-Website", "entity.name.tag.custom.toc");
+    expectScope("## X-Website [AllowLoadGameType mainline]: example.org", "mainline", "string.unquoted.conditional-value.toc");
+    expectScope("## Secure [AllowLoadGameType mainline]: 1", "Secure", "entity.name.tag.restricted.toc");
+    // A condition the client does not know makes the directive invalid, as the SDK reports.
+    expectScope("## Interface [Game]: 110200", "##", "invalid.illegal.metadata-marker.toc");
+});
+
 test("WoW colors, texture and atlas tokens coexist without leaking to the next line", () => {
     const line = "## Notes: |cFF66CCFFColor|r |cnGREEN_FONT_COLOR:Name|r |cnIQ3:Rare|r|nNext";
     expectScope(line, "FF66CCFF", "constant.numeric.hex.toc");
@@ -140,6 +163,9 @@ test("a ## line is red exactly when the SDK reports TOC0001", () => {
         "## SavedVariables MyDB", "##SavedVariablesPerCharacter MyCharDB", "##notes-deDE Hallo",
         "## Title [Game] Core", "## Core ]", "## X-Website example.com", "## SavedVariablesX MyDB",
         "## Interface 11508", "## LoadOnDemand 1", "## AllowLoadGameType vanilla", "## Interface: 11508",
+        "## ExcludeLoadGameType: vanilla", "## ExcludeLoadGameType vanilla", "## Interface [AllowLoadGameType mainline]: 1",
+        "## Title [AllowLoadTextLocale deDE]: Hallo", "## X-Foo [ExcludeLoadGameType vanilla]: v", "## Interface [Bogus x]: 1",
+        "## Interface [Game]: 1",
     ];
     for (const line of lines) {
         const reported = sdk.parseToc(line + "\n", "Check.toc").diagnostics.some(d => d.code === "TOC0001");

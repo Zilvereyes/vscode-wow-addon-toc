@@ -1,6 +1,7 @@
 const fs = require("node:fs/promises");
+const { constants } = require("node:fs");
 const path = require("node:path");
-const { selectTocFileEntries, tocLoadState } = require("./toc-client.cjs");
+const { selectTocFileEntries, tocSelectionProblem } = require("./toc-client.cjs");
 
 const namespaceUri = "http://www.blizzard.com/wow/ui/";
 const element = localName => ({ namespaceUri, localName });
@@ -258,10 +259,6 @@ async function inspectAddonSources(directory, manifestName, sdk, settings = {}, 
     const listings = { folders: new Map(), remaining: limits.maxListedNames, noted: new Set(),
         exhausted: notedOnce("Upper/lower case is not compared in folders read after " + limits.maxListedNames + " names."),
         unlisted: notedOnce("Upper/lower case is not compared in folders that cannot be listed.") };
-    if (manifest.status === "cancelled") {
-        result.cancelled = true;
-        return result;
-    }
     if (manifest.status !== "found") return result;
 
     const started = Date.now();
@@ -296,9 +293,12 @@ async function inspectAddonSources(directory, manifestName, sdk, settings = {}, 
             return undefined;
         }
 
-        const handle = await fs.open(physicalFile, "r");
+        // The path was a regular file when it was looked up. Opened without waiting, in case it was swapped
+        // for a named pipe since, and refused unless it is still a regular file.
+        const handle = await fs.open(physicalFile, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
         try {
             const stat = await handle.stat();
+            if (!stat.isFile()) throw Object.assign(new Error(name + " is not a regular file."), { code: "ENOTFILE" });
             if (stat.size > limits.maxFileBytes) {
                 truncate(result, "Reference check stopped because " + name + " exceeds the " +
                     limits.maxFileBytes + " byte per-file limit.");
@@ -371,16 +371,12 @@ async function inspectAddonSources(directory, manifestName, sdk, settings = {}, 
     }
 
     result.savedVariables = parsed.metadata.savedVariableDeclarations;
-    // A TOC that the selected client does not load, or that cannot be matched to it, lists no file to check.
-    // Say so, because an empty walk otherwise looks like an add-on without problems.
-    result.loadState = tocLoadState(parsed.metadata, settings);
-    const loadNotes = {
-        "no-client": "Select a WoW client: " + manifestName + " has AllowLoadGameType or ExcludeLoadGameType, so no file was checked.",
-        unknown: "No file was checked, because the AllowLoadGameType or ExcludeLoadGameType lines of " + manifestName +
-            " have a condition, no value or an unknown game type.",
-        excluded: "The selected client does not load " + manifestName + ", so no file was checked.",
-    };
-    if (loadNotes[result.loadState]) result.notes.push(loadNotes[result.loadState]);
+    // A TOC that does not load for the selected client, or cannot be judged, is not an add-on without files.
+    const selectionProblem = tocSelectionProblem(parsed.metadata, settings);
+    if (selectionProblem) {
+        result.selectionProblem = selectionProblem;
+        result.notes.push(selectionProblem + " No file was checked.");
+    }
     const selected = selectTocFileEntries(parsed, settings);
     result.skippedTocEntries = parsed.metadata.fileEntries.length - selected.length;
     const expandedXml = new Set();
@@ -534,8 +530,7 @@ async function findFileReferenceProblems(directory, manifestName, sdk, report = 
     const limits = securityLimits(options.limits);
     const result = await inspectAddonSources(directory, manifestName, sdk, settings, { ...options, repeatIncludes: false, limits });
     if (result.cancelled) return { missingByFile: [], wrongCaseByFile: [], parserErrors: [], cancelled: true };
-    // Without the TOC nothing is checked, which must not look like a check without warnings.
-    // The message names the TOC as it was given, not a local path.
+    // Without a TOC there is nothing to check, which is not the same as finding no problem.
     if (result.manifestStatus === "missing") {
         throw new Error(manifestName + " was not found in the add-on folder, so no file was checked.");
     }
@@ -567,10 +562,11 @@ async function findFileReferenceProblems(directory, manifestName, sdk, report = 
         missingByFile: [...missingByFile].map(([file, missing]) => ({ file, missing })),
         wrongCaseByFile: [...wrongCaseByFile].map(([file, wrongCase]) => ({ file, wrongCase })),
         parserErrors,
+        selectionProblem: result.selectionProblem,
         truncated: result.truncated,
         truncationMessage: result.truncationMessage,
     };
 }
 
-module.exports = { countLines, defaultSecurityLimits, escapeInline, estimateTocItems, findFileReferenceProblems, frameElementNames,
-    inspectAddonSources };
+module.exports = { countLines, defaultSecurityLimits, escapeInline, estimateTocItems, findFileReferenceProblems, foldCase,
+    frameElementNames, inspectAddonSources };

@@ -44,13 +44,8 @@ async function dependencyFrames(dependency, sdk, settings, options) {
     const leftOut = note => ({ note, bytesRead: result.bytesRead });
     if (result.manifestStatus !== "found") return leftOut(dependency.manifest + " is " + result.manifestStatus);
     if (result.parserErrors.length) return leftOut(dependency.manifest + " contains errors");
+    if (result.selectionProblem) return leftOut(dependency.manifest + ": " + result.selectionProblem.replace(/\.$/, ""));
     if (result.truncated) return leftOut(result.truncationMessage.replace(/\.$/, ""));
-    const loadNotes = {
-        "no-client": dependency.manifest + " has AllowLoadGameType or ExcludeLoadGameType and no WoW client is selected",
-        unknown: dependency.manifest + " has game-type lines that cannot be matched to the selected client",
-        excluded: "the selected client does not load " + dependency.manifest,
-    };
-    if (loadNotes[result.loadState]) return leftOut(loadNotes[result.loadState]);
     if (result.xmlErrors.length) return leftOut(result.xmlErrors[0] + " could not be read or contains errors");
     const xmlRows = result.files.filter(row => row.status === "unverifiable" && /\.xml$/i.test(row.target.value));
     const unverifiable = xmlRows.find(row => !row.unchecked);
@@ -81,12 +76,9 @@ async function createAddonGlobals(directory, manifestName, sdk, settings = {}, o
     if (result.parserErrors.length) {
         throw new Error(manifestName + " contains errors, so AddOn globals were not updated.");
     }
+    // Writing no names here would remove the names of the client the file was made for.
+    if (result.selectionProblem) throw new Error(manifestName + ": " + result.selectionProblem + " AddOn globals were not updated.");
     if (result.truncated) throw new Error(result.truncationMessage + " AddOn globals were not updated.");
-    // Without a client that the TOC's game-type lines can be matched to, no file is known to load,
-    // so the names in an existing file are kept rather than removed.
-    if (result.loadState === "no-client" || result.loadState === "unknown") {
-        throw new Error(result.notes.find(note => note.includes(manifestName)) + " AddOn globals were not updated.");
-    }
     // A file that cannot be read or has an error, such as one saved halfway through an edit,
     // may hold frames that are not listed.
     // XML that has no error but nothing the SDK can analyse, such as a Ui root without the UI namespace,

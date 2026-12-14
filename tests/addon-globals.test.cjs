@@ -55,6 +55,18 @@ test("uses templates from earlier TOC files and from Includes, in load order", a
     assert.deepEqual(globals, ["DemoFromInclude", "DemoFromIncludeText", "DemoFromToc", "DemoFromTocIcon"]);
 });
 
+test("a TOC that does not load for the selected client, or needs a client, leaves the file as it was", async t => {
+    const root = await addon(t, {
+        "Demo.toc": "## AllowLoadGameType: mainline\nDemo.xml\n",
+        "Demo.xml": ui('  <Frame name="DemoFrame"/>'),
+    });
+    await assert.rejects(createAddonGlobals(root, "Demo.toc", sdk),
+        /Demo\.toc: The TOC loads only for some game types, and no WoW client is selected in the settings\. AddOn globals were not updated\./);
+    await assert.rejects(createAddonGlobals(root, "Demo.toc", sdk, { client: "classic-era" }),
+        /Demo\.toc: The TOC does not load for the selected client \(classic-era\)\. AddOn globals were not updated\./);
+    assert.deepEqual((await createAddonGlobals(root, "Demo.toc", sdk, { client: "retail" })).globals, ["DemoFrame"]);
+});
+
 test("leaves out frames from TOC entries for another client", async t => {
     const root = await addon(t, {
         "Demo.toc": "Shared.xml\n[AllowLoadGameType standard] Retail.xml\n[AllowLoadGameType vanilla] Classic.xml\n",
@@ -199,6 +211,19 @@ test("a dependency that cannot be read is noted and the rest is still written", 
         { name: "AbortError" });
 });
 
+test("a dependency that does not load for the selected client is noted and left out", async t => {
+    const root = await addon(t, {
+        "Demo/Demo.toc": "## Dependencies: RetailLib\nDemo.xml\n",
+        "Demo/Demo.xml": ui('  <Frame name="DemoFrame"/>'),
+        "RetailLib/RetailLib.toc": "## AllowLoadGameType: mainline\nLib.xml\n",
+        "RetailLib/Lib.xml": ui('  <Frame name="RetailLibFrame"/>'),
+    });
+    const result = await createAddonGlobals(path.join(root, "Demo"), "Demo.toc", sdk, { client: "classic-era" });
+    assert.deepEqual(result.globals, ["DemoFrame"]);
+    assert.deepEqual(result.notes, ["RetailLib: RetailLib.toc: The TOC does not load for the selected client (classic-era), " +
+        "so its frames are not listed."]);
+});
+
 test("dependencies share one byte budget instead of one each", async t => {
     const pad = bytes => "<!--" + "x".repeat(bytes) + "-->\n";
     const root = await addon(t, {
@@ -248,40 +273,4 @@ test("generated files take only a plain .lua name inside Editor/LuaLS", async t 
         await assert.rejects(replaceGeneratedFile(root, name, undefined, Buffer.from("x")), TypeError, String(name));
         await assert.rejects(readGeneratedFile(root, name), TypeError, String(name));
     }
-});
-
-test("keeps an existing file when the TOC's game-type lines cannot be matched to a client", async t => {
-    const root = await addon(t, {
-        "Demo.toc": "## AllowLoadGameType: vanilla\nDemo.xml\n",
-        "Demo.xml": ui('  <Frame name="DemoFrame"/>'),
-    });
-    // Without a client no file is known to load, so the names are kept rather than written as none.
-    await assert.rejects(createAddonGlobals(root, "Demo.toc", sdk),
-        /^Error: Select a WoW client: Demo\.toc has AllowLoadGameType or ExcludeLoadGameType, so no file was checked\. AddOn globals were not updated\.$/);
-    await fs.writeFile(path.join(root, "Demo.toc"), "## AllowLoadGameType: vanilla, futuregame\nDemo.xml\n");
-    await assert.rejects(createAddonGlobals(root, "Demo.toc", sdk, { client: "classic-era" }), /AddOn globals were not updated/);
-    await fs.writeFile(path.join(root, "Demo.toc"), "## AllowLoadGameType: vanilla\nDemo.xml\n");
-    assert.deepEqual((await createAddonGlobals(root, "Demo.toc", sdk, { client: "classic-era" })).globals, ["DemoFrame"]);
-    // A client the TOC excludes does load nothing, which is a known result.
-    const retail = await createAddonGlobals(root, "Demo.toc", sdk, { client: "retail" });
-    assert.deepEqual(retail.globals, []);
-    assert.ok(retail.notes.includes("The selected client does not load Demo.toc, so no file was checked."));
-});
-
-test("notes a dependency that the selected client does not load or that needs a client", async t => {
-    const parent = await addon(t, {
-        "Main/Main.toc": "## Dependencies: Dep\nMain.xml\n",
-        "Main/Main.xml": ui('  <Frame name="MainFrame"/>'),
-        "Dep/Dep.toc": "## AllowLoadGameType: mainline\nDep.xml\n",
-        "Dep/Dep.xml": ui('  <Frame name="DepFrame"/>'),
-    });
-    const main = path.join(parent, "Main");
-    const classic = await createAddonGlobals(main, "Main.toc", sdk, { client: "classic-era" });
-    assert.deepEqual(classic.globals, ["MainFrame"]);
-    assert.ok(classic.notes.includes("Dep: the selected client does not load Dep.toc, so its frames are not listed."), classic.notes.join("\n"));
-    const unselected = await createAddonGlobals(main, "Main.toc", sdk);
-    assert.deepEqual(unselected.globals, ["MainFrame"]);
-    assert.ok(unselected.notes.some(note => /^Dep: Dep\.toc has AllowLoadGameType or ExcludeLoadGameType and no WoW client is selected/.test(note)),
-        unselected.notes.join("\n"));
-    assert.deepEqual((await createAddonGlobals(main, "Main.toc", sdk, { client: "retail" })).globals, ["DepFrame", "MainFrame"]);
 });
