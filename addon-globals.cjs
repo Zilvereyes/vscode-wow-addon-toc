@@ -28,6 +28,9 @@ function relativeSource(declaration, directory) {
 // are still written. XML that has no error but cannot be analysed, and paths that leave the dependency
 // folder, are left out with their notes.
 async function dependencyFrames(dependency, sdk, settings, options) {
+    if (dependency.ambiguousManifest) {
+        return { note: "more than one file matches " + dependency.ambiguousManifest + " when case is ignored" };
+    }
     if (!dependency.manifest) return { note: "no TOC for the selected client" };
     let result;
     try {

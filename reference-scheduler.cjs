@@ -62,7 +62,12 @@ function createSerialRun(run, { delayMs = 200, onError = () => {} } = {}) {
                     try {
                         await run();
                     } catch (error) {
-                        onError(error);
+                        // An error from onError itself must not reject the chain, which would skip every later run.
+                        try {
+                            onError(error);
+                        } catch {
+                            // Nothing else can report it.
+                        }
                     }
                 });
             }, delayMs);
@@ -201,6 +206,8 @@ function watchXmlReferences(vscode, folder, manifest, output, options) {
         const folded = platform === "win32" || platform === "darwin" ? relative.toLowerCase() : relative;
         const generated = platform === "win32" || platform === "darwin" ? generatedFolder.toLowerCase() : generatedFolder;
         if (folded.startsWith(generated + path.sep)) return;
+        // No TOC or XML file loads from .git or node_modules, and git writes there on every command.
+        if (relative.split(path.sep).some(part => /^(?:\.git|node_modules)$/i.test(part))) return;
         schedule();
     }
 

@@ -274,3 +274,20 @@ test("generated files take only a plain .lua name inside Editor/LuaLS", async t 
         await assert.rejects(readGeneratedFile(root, name), TypeError, String(name));
     }
 });
+
+test("notes a dependency whose TOC more than one file matches when case is ignored", async t => {
+    const parent = await addon(t, {
+        "Main/Main.toc": "## Dependencies: Dep\nMain.xml\n",
+        "Main/Main.xml": ui('  <Frame name="MainFrame"/>'),
+        // Neither file is spelled Dep.toc, which would be chosen over the other.
+        "Dep/DEP.toc": "Dep.xml\n",
+        "Dep/Dep.xml": ui('  <Frame name="DepFrame"/>'),
+    });
+    const caseSensitive = await fs.writeFile(path.join(parent, "Dep", "dep.toc"), "Dep.xml\n", { flag: "wx" })
+        .then(() => true, () => false);
+    if (!caseSensitive) return t.skip("needs a file system that tells upper and lower case apart");
+    const result = await createAddonGlobals(path.join(parent, "Main"), "Main.toc", sdk);
+    assert.deepEqual(result.globals, ["MainFrame"]);
+    assert.ok(result.notes.includes("Dep: more than one file matches Dep.toc when case is ignored, so its frames are not listed."),
+        result.notes.join("\n"));
+});

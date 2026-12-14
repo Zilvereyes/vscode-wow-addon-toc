@@ -335,3 +335,41 @@ test("a failed run does not stop the queue, and its caller sees the error", asyn
     await assert.rejects(failed, /changed/);
     assert.equal(await next, "ok");
 });
+
+test("a serial run survives an error from onError itself", async () => {
+    let count = 0;
+    const runner = createSerialRun(async () => {
+        if (++count === 1) throw new Error("first failed");
+    }, { delayMs: 5, onError: () => { throw new Error("reporting failed"); } });
+    runner.schedule();
+    await until(() => count === 1, "first run");
+    runner.schedule();
+    await until(() => count === 2, "second run after the failed report");
+    runner.dispose();
+});
+
+test("paths in .git and node_modules start no check when they are created or deleted", async () => {
+    const fake = fakeVscode();
+    const root = path.resolve("/addon");
+    const folder = { name: "Demo", uri: fake.uri(root) };
+    const manifest = fake.uri(path.join(root, "Demo.toc"));
+    let calls = 0;
+    const findProblems = async () => { ++calls; return { missingByFile: [], parserErrors: [] }; };
+    const watch = watchXmlReferences(fake.vscode, folder, manifest, { appendLine() {} },
+        { source: "Test Source", sdk: "sdk", delayMs: 5, findProblems });
+    await until(() => calls === 1, "first check");
+    const event = (kind, ...parts) => fake.listeners[kind][0](fake.uri(path.join(root, ...parts)));
+    event("create", ".git", "index.lock");
+    event("delete", ".git", "refs", "heads", "main");
+    event("create", "node_modules", "package", "lib");
+    event("create", "Libs", "Node_Modules", "x.lua");
+    await wait(30);
+    assert.equal(calls, 1, "ignored paths start no check");
+    // A folder named like .gitignore or with dots, such as LibDataBroker-1.1, still does.
+    for (const [kind, ...parts] of [["create", ".gitignore"], ["delete", "Libs", "LibDataBroker-1.1"], ["create", "Core.lua"]]) {
+        const before = calls;
+        event(kind, ...parts);
+        await until(() => calls === before + 1, parts.join("/"));
+    }
+    watch.dispose();
+});

@@ -74,7 +74,8 @@ function dependencyNames({ required = [], optional = [] } = {}, ownName, notes) 
 /**
  * Finds the dependency folders next to directory.
  * names: { required, optional } from the TOC; settings: { client } selects each dependency's TOC.
- * Returns { found: [{ name, folder, manifest, required }], missing: [name], notes }.
+ * Returns { found: [{ name, folder, manifest, required, ambiguousManifest }], missing: [name], notes }.
+ * ambiguousManifest names the TOC when more than one file matches it once case is ignored; manifest is then undefined.
  * A missing optional dependency is normal and is not noted. manifest is undefined when the folder has no
  * TOC for the client. options.checkTime, if given, runs after each folder access and can throw to stop.
  */
@@ -113,6 +114,7 @@ async function findAddonDependencies(directory, names, settings = {}, options = 
         const files = await listNames(folder) ?? [];
         checkTime();
         let manifest;
+        let ambiguousManifest;
         // Installed AddOns also use "-" before the suffix, such as Lib-Classic.toc.
         const bases = suffixes.flatMap(suffix => [match.name + "_" + suffix, match.name + "-" + suffix]);
         for (const base of [...bases, match.name]) {
@@ -124,10 +126,14 @@ async function findAddonDependencies(directory, names, settings = {}, options = 
             }
             if (toc.name || toc.ambiguous) {
                 manifest = toc.name;
+                // Several TOCs match this name when case is ignored, so which one the client reads is not known.
+                if (toc.ambiguous) ambiguousManifest = base + ".toc";
                 break;
             }
         }
-        found.push({ name: match.name, folder, manifest, required: dependency.required });
+        const item = { name: match.name, folder, manifest, required: dependency.required };
+        if (ambiguousManifest) item.ambiguousManifest = ambiguousManifest;
+        found.push(item);
     }
     return { found, missing, notes };
 }
@@ -155,7 +161,13 @@ async function readTocText(file, manifestName, maxBytes, checkTime) {
             if (length > maxBytes) throw new Error(manifestName + " is larger than " + maxBytes + " bytes.");
             chunks.push(Buffer.from(buffer.subarray(0, bytesRead)));
         }
-        return decoder.decode(Buffer.concat(chunks, length));
+        try {
+            return decoder.decode(Buffer.concat(chunks, length));
+        } catch (error) {
+            // The decoder's own message does not say which file.
+            if (error.code !== "ERR_ENCODING_INVALID_ENCODED_DATA") throw error;
+            throw Object.assign(new Error(manifestName + " is not valid UTF-8."), { code: error.code });
+        }
     } finally {
         await handle.close();
     }
