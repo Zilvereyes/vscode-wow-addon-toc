@@ -520,7 +520,9 @@ test("the pre-parse estimate is never below what the SDK's TOC parser produces",
         "## X-Embeds: ,", "## DepA: ,", "## Title [bad]: x", "## Title [AllowLoadGameType classic]: x",
         "## SavedVariables: " + "a,".repeat(2000), "x".repeat(3000), " Lead.lua", "File.lua", "\uFEFFFile.lua",
         "[AllowLoadGameType vanilla] Root.xml", "[AllowLoad]File.lua",
-        "## Notes: a,b,c", "## Title: a", "#@retail@", "# comment", "", "##", "####  "];
+        "## Notes: a,b,c", "## Title: a", "#@retail@", "# comment", "", "##", "####  ",
+        // The SDK counts the line limit in UTF-8 bytes: these lines are over 1024 bytes but under 1024 characters.
+        "# " + "\u{1F600}".repeat(257), "\u00E9".repeat(600) + ".lua", "## Notes: " + "\u4E2D".repeat(400)];
     for (const line of lines) {
         const text = (line + "\n").repeat(3);
         assert.ok(estimateTocItems(text) >= produced(text), JSON.stringify(line.slice(0, 40)));
@@ -540,6 +542,19 @@ test("directives that each produce diagnostics stop the check before the SDK par
     assert.equal(parsed, 0);
     assert.equal(result.manifestStatus, "incomplete");
     assert.match(result.truncationMessage, /parser output exceeded 10000 items/);
+});
+
+test("comment lines over 1024 UTF-8 bytes stop the check before the SDK parses them", async t => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "wow-toc-bytes-"));
+    t.after(() => fs.rm(root, { recursive: true, force: true }));
+    // Each line is 1,030 bytes but 516 characters, and the SDK gives a line-limit diagnostic for each.
+    await fs.writeFile(path.join(root, "Demo.toc"), ("# " + "\u{1F600}".repeat(257) + "\n").repeat(20));
+    let parsed = 0;
+    const counting = { ...sdk, parseToc: (...args) => (parsed++, sdk.parseToc(...args)) };
+    const result = await inspectAddonSources(root, "Demo.toc", counting, {}, { limits: { maxParserItems: 10 } });
+    assert.equal(parsed, 0);
+    assert.equal(result.manifestStatus, "incomplete");
+    assert.match(result.truncationMessage, /parser output exceeded 10 items/);
 });
 
 test("reports references whose upper/lower case differs from the file or folder on disk", async t => {
