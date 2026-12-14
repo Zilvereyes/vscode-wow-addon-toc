@@ -35,8 +35,8 @@ async function syncGeneratedFile(vscode, folder, filename, header, text, { isCur
         throw new Error("Editor/LuaLS/" + filename + " already contains a hand-written file.");
     }
     const target = vscode.Uri.joinPath(folder.uri, "Editor", "LuaLS", filename);
-    // Only a document that is already open can hold an edit. The file is not opened here, because opening it
-    // would also announce it to language servers such as LuaLS at every update.
+    // Only a document that is already open can hold an edit. The file is not opened to check it, because
+    // opening it announces it to language servers such as LuaLS; it is opened only after it was replaced.
     const openDocument = () => vscode.workspace.textDocuments.find(document =>
         document.uri.scheme === "file" && path.relative(document.uri.fsPath, target.fsPath) === "");
     if (previous === undefined) {
@@ -81,6 +81,16 @@ async function syncGeneratedFile(vscode, folder, filename, header, text, { isCur
         check();
     };
     await replaceGeneratedFile(folder.uri.fsPath, filename, previousBytes, encoder.encode(text), { beforeReplace });
+    // LuaLS watches the disk itself, and takes the rename that replaces the file for a new file. As it already
+    // knows a file at that path, it keeps the old text (LuaLS 3.19: "Skip loaded file"). Opening the document
+    // sends LuaLS the new text. A document that is already open is reloaded by VS Code, which does the same.
+    if (!openDocument()) {
+        try {
+            await vscode.workspace.openTextDocument(target);
+        } catch {
+            // The file was written. Only the language servers' copy may stay out of date until it changes again.
+        }
+    }
     return true;
 }
 
