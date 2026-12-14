@@ -175,12 +175,13 @@ async function readSavedVariablesManifest(rootPath, manifestName) {
     const root = await fs.realpath(rootPath);
     await inspectDirectory(root, root);
     const refused = () => unsafePath("Refusing to read " + manifestName + " for SavedVariables because it is not " +
-        "a regular file in the workspace root, or it is a symbolic link or reparse point.");
+        "a regular file in the workspace root, or it is a symbolic link, reparse point or hard link.");
     if (typeof manifestName !== "string" || !manifestName || /[\\/]/.test(manifestName) ||
         manifestName === "." || manifestName === "..") throw refused();
     const file = path.join(root, manifestName);
     const before = await fs.lstat(file);
-    if (before.isSymbolicLink() || !before.isFile()) throw refused();
+    // A hard link has a path in the workspace root but can be the same file as one outside the workspace.
+    if (before.isSymbolicLink() || !before.isFile() || before.nlink > 1) throw refused();
     let handle;
     try {
         handle = await fs.open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
@@ -192,7 +193,7 @@ async function readSavedVariablesManifest(rootPath, manifestName) {
     try {
         const opened = await handle.stat();
         if (!opened.isFile() || !sameFile(before, opened)) throw changedFile();
-        if (!isInside(root, await fs.realpath(file))) throw refused();
+        if (opened.nlink > 1 || !isInside(root, await fs.realpath(file))) throw refused();
         bytes = await handle.readFile();
     } finally {
         await handle.close();

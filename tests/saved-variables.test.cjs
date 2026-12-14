@@ -183,6 +183,39 @@ test("a linked manifest is rejected without reading the file it points to", asyn
     await assert.rejects(readSavedVariablesManifest(root, name), { code: "UnsafeWorkspacePath" });
 });
 
+async function hardLinkOrSkip(t, target, link) {
+    try {
+        await fs.link(target, link);
+        return true;
+    } catch (error) {
+        if (!["EACCES", "EPERM", "ENOTSUP", "EXDEV"].includes(error.code)) throw error;
+        t.skip("This file system does not permit hard links for the regression test.");
+        return false;
+    }
+}
+
+test("a hard-linked manifest is rejected without reading the file it shares", async t => {
+    const { root, outside } = await workspace(t);
+    const external = path.join(outside, "Outside.toc");
+    await fs.writeFile(external, "## SavedVariables: Outside\n");
+    if (!await hardLinkOrSkip(t, external, path.join(root, name))) return;
+    await assert.rejects(readSavedVariablesManifest(root, name), { code: "UnsafeWorkspacePath" });
+});
+
+test("a hard-linked generated file is replaced without changing the file it shared", async t => {
+    const { root, outside } = await workspace(t);
+    const library = path.join(root, "Editor", "LuaLS");
+    await fs.mkdir(library, { recursive: true });
+    const original = Buffer.from(generatedHeader + "\n---@type any\nOld = nil\n");
+    const external = path.join(outside, "Outside.lua");
+    await fs.writeFile(external, original);
+    if (!await hardLinkOrSkip(t, external, path.join(library, "SavedVariables.lua"))) return;
+    const replacement = Buffer.from(generatedHeader + "\n---@type any\nNew = nil\n");
+    await replaceSavedVariablesFile(root, original, replacement);
+    assert.deepEqual(await fs.readFile(path.join(library, "SavedVariables.lua")), replacement);
+    assert.deepEqual(await fs.readFile(external), original);
+});
+
 test("a dangling link at the generated file cannot create an external target", async t => {
     const { root, outside } = await workspace(t);
     const library = path.join(root, "Editor", "LuaLS");
