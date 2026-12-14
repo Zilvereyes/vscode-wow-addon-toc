@@ -5,12 +5,29 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { Script } = require("node:vm");
 const { normalizeTocSelection } = require("../toc-client.cjs");
-const { defaultSecurityLimits, estimateTocItems, findFileReferenceProblems, inspectAddonSources } = require("../xml-references.cjs");
+const { appendEscaped, defaultSecurityLimits, estimateTocItems, findFileReferenceProblems, inspectAddonSources } = require("../xml-references.cjs");
 const sdk = require("../dist/sdk.cjs");
 
 test("extension entry point has valid syntax", async () => {
     const source = await fs.readFile(path.join(__dirname, "../extension.cjs"), "utf8");
     assert.doesNotThrow(() => new Script(source));
+});
+
+test("output channel lines show control and direction characters escaped", () => {
+    const lines = [];
+    appendEscaped({ appendLine: line => lines.push(line) },
+        "Demo: Lib‮aux.lua: required dependency not found\n⁦next line\u0007");
+    assert.deepEqual(lines, ["Demo: Lib\\u202Eaux.lua: required dependency not found\\u000A\\u2066next line\\u0007"]);
+});
+
+// TOC and XML names reach the output channels in notes and error messages, so each module writes them only
+// through appendEscaped, which shows control and direction characters as \uXXXX.
+test("modules write output channel lines only through appendEscaped", async () => {
+    for (const file of ["extension.cjs", "check-addon.cjs", "reference-scheduler.cjs"]) {
+        const source = await fs.readFile(path.join(__dirname, "..", file), "utf8");
+        assert.doesNotMatch(source, /\.appendLine\(/, file);
+        assert.match(source, /appendEscaped\(/, file);
+    }
 });
 
 test("canonicalizes client and locale settings before TOC selection", () => {

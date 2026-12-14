@@ -144,6 +144,8 @@ test("reference diagnostics use the caller's names and show truncation", async (
     const findProblems = async (directory, manifestName, sdk, report, settings, options) => {
         calls.push({ directory, manifestName, sdk, settings, options });
         report("a note");
+        // A note can name a file or dependency, which could hold direction controls too.
+        report("Lib‮aux.lua: required dependency not found next to the AddOn.");
         return {
             // A path with direction controls could make a warning seem to name another file.
             missingByFile: [{ file: path.join(root, "Root.xml"), missing: [{ kind: "script", target: { value: "A\u202Egol.lua", source: { range } } }] }],
@@ -162,8 +164,8 @@ test("reference diagnostics use the caller's names and show truncation", async (
     await until(() => statuses.length === 2, "first check");
     assert.deepEqual(calls.map(call => [call.directory, call.manifestName, call.sdk, call.settings.client]),
         [[root, "Demo.toc", "sdk", "classic"]]);
-    assert.deepEqual(statuses, [{ status: "checking" }, { status: "finished", warnings: 3, notes: 1 }]);
-    assert.deepEqual(output, ["Demo: a note"]);
+    assert.deepEqual(statuses, [{ status: "checking" }, { status: "finished", warnings: 3, notes: 2 }]);
+    assert.deepEqual(output, ["Demo: a note", "Demo: Lib\\u202Eaux.lua: required dependency not found next to the AddOn."]);
     const xml = fake.collection.entries.get(fake.uri(path.join(root, "Root.xml")).toString());
     assert.deepEqual(xml.map(item => [item.source, item.code, item.message]),
         [["Test Source", "WOWTOC001", "Missing Script file: A\\u202Egol.lua"],
@@ -215,7 +217,7 @@ test("a stale or failed reference check does not overwrite the latest result", a
         }
         if (index === 2) return { missingByFile: [], parserErrors: [] };
         assert.equal(signal.aborted, false);
-        throw new Error("read failed");
+        throw new Error("read⁦ failed");
     };
     const watch = watchXmlReferences(fake.vscode, folder, manifest, { appendLine: line => output.push(line) }, {
         source: "Test Source", sdk: "sdk", onStatus: status => statuses.push(status.status), delayMs: 5, findProblems,
@@ -233,7 +235,7 @@ test("a stale or failed reference check does not overwrite the latest result", a
     fake.listeners.save[0]({ uri: manifest });
     await until(() => statuses.at(-1) === "unavailable", "failed check");
     assert.equal(fake.collection.cleared, 1);
-    assert.deepEqual(output, ["Demo: read failed"]);
+    assert.deepEqual(output, ["Demo: read\\u2066 failed"]);
     watch.dispose();
 });
 

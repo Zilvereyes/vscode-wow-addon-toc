@@ -127,6 +127,12 @@ function escapeInline(value) {
         "\\u" + character.codePointAt(0).toString(16).toUpperCase().padStart(4, "0"));
 }
 
+// Writes one line to an output channel with escapeInline, so a file or dependency name cannot make the line
+// seem to name another file.
+function appendEscaped(output, text) {
+    output.appendLine(escapeInline(text));
+}
+
 function relativeParts(value) {
     if (!value || value !== value.trim() || /[\u0000-\u001f<>:"|?*\[\]]/.test(value)) return undefined;
     const parts = value.split(/[\\/]/);
@@ -574,5 +580,5 @@ async function findFileReferenceProblems(directory, manifestName, sdk, report = 
     };
 }
 
-module.exports = { countLines, defaultSecurityLimits, escapeInline, estimateTocItems, findFileReferenceProblems, foldCase,
+module.exports = { appendEscaped, countLines, defaultSecurityLimits, escapeInline, estimateTocItems, findFileReferenceProblems, foldCase,
     frameElementNames, inspectAddonSources };
