@@ -1,7 +1,7 @@
 // This file is shared with wow-addon-dev. Extension-specific names, settings and the vscode module come from
 // the caller, so the same file works in both extensions and in tests.
 const path = require("node:path");
-const { escapeInline, findFileReferenceProblems } = require("./xml-references.cjs");
+const { appendEscaped, escapeInline, findFileReferenceProblems } = require("./xml-references.cjs");
 
 /**
  * Runs only the latest request. Requests within delayMs start one run. A new request aborts the running one,
@@ -130,7 +130,7 @@ function watchXmlReferences(vscode, folder, manifest, output, options) {
             const { missingByFile, wrongCaseByFile = [], parserErrors, truncationMessage, selectionProblem } = await findProblems(folder.uri.fsPath,
                 manifestName, sdk, message => notes.push(message), settings, { signal });
             if (!isCurrent()) return;
-            for (const note of notes) output.appendLine(folder.name + ": " + note);
+            for (const note of notes) appendEscaped(output, folder.name + ": " + note);
             const entries = missingByFile.map(({ file, missing }) => [vscode.Uri.file(file), missing.map(reference =>
                 diagnostic(reference.target.source.range,
                     "Missing " + referenceLabels[reference.kind] + " file: " + escapeInline(reference.target.value),
@@ -174,9 +174,9 @@ function watchXmlReferences(vscode, folder, manifest, output, options) {
             if (!isCurrent()) return;
             diagnostics.clear();
             onStatus({ status: "unavailable" });
-            output.appendLine(folder.name + ": " + error.message);
+            appendEscaped(output, folder.name + ": " + error.message);
         }
-    }, { delayMs, onError: error => output.appendLine(folder.name + ": " + error.message) });
+    }, { delayMs, onError: error => appendEscaped(output, folder.name + ": " + error.message) });
 
     function schedule() {
         onStatus({ status: "checking" });

@@ -1,6 +1,6 @@
 const path = require("node:path");
 const vscode = require("vscode");
-const { escapeInline, inspectAddonSources } = require("./xml-references.cjs");
+const { appendEscaped, escapeInline, inspectAddonSources } = require("./xml-references.cjs");
 const { normalizeTocSelection } = require("./toc-client.cjs");
 
 const labels = { toc: "TOC XML", "toc-lua": "TOC Lua", include: "Include", script: "Script" };
@@ -174,8 +174,8 @@ function registerAddonCheck(context, config) {
                     if (requests.get(key) === request) requests.delete(key);
                 }
             } catch (error) {
-                output.appendLine(error.message);
-                void vscode.window.showErrorMessage("Check AddOn failed: " + error.message);
+                appendEscaped(output, error.message);
+                void vscode.window.showErrorMessage(escapeInline("Check AddOn failed: " + error.message));
             }
         }));
 }

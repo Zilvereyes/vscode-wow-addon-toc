@@ -5,6 +5,7 @@ const { generateSavedVariables, generatedHeader } = require("./saved-variables.c
 const { readSavedVariablesManifest } = require("./saved-variables-file.cjs");
 const { syncGeneratedFile } = require("./editor-file.cjs");
 const addonGlobals = require("./addon-globals.cjs");
+const { appendEscaped, escapeInline } = require("./xml-references.cjs");
 
 const { createSerialRun, isSameFile, queueRun, watchXmlReferences } = require("./reference-scheduler.cjs");
 const { registerAddonCheck } = require("./check-addon.cjs");
@@ -20,7 +21,7 @@ function selectedManifest(folder, output, key = setting) {
     const name = vscode.workspace.getConfiguration(undefined, folder.uri).get(key, "");
     if (!name) return undefined;
     if (typeof name !== "string" || !/^[^/\\:*?"<>|]+\.toc$/i.test(name)) {
-        output.appendLine(folder.name + ": select a .toc filename in the workspace root.");
+        appendEscaped(output, folder.name + ": select a .toc filename in the workspace root.");
         return undefined;
     }
     return vscode.Uri.joinPath(folder.uri, name);
@@ -35,8 +36,8 @@ async function updateEditorGlobals(folder, manifest, output, isCurrent) {
     const result = generateSavedVariables(manifest.fsPath, source, require("./dist/sdk.cjs"));
     if (!isCurrent()) return;
     if (!await syncGeneratedFile(vscode, folder, "SavedVariables.lua", generatedHeader, result.text, { isCurrent })) return;
-    output.appendLine(folder.name + ": " + result.names.length + " globals from " + manifest.path.split("/").pop());
-    if (result.conditional) output.appendLine("Conditional declarations awaiting client selection: " + result.conditional);
+    appendEscaped(output, folder.name + ": " + result.names.length + " globals from " + manifest.path.split("/").pop());
+    if (result.conditional) appendEscaped(output, "Conditional declarations awaiting client selection: " + result.conditional);
 }
 
 async function updateAddonGlobals(folder, manifest, output, { signal, isCurrent }) {
@@ -45,11 +46,11 @@ async function updateAddonGlobals(folder, manifest, output, { signal, isCurrent 
     const result = await addonGlobals.createAddonGlobals(folder.uri.fsPath, path.basename(manifest.fsPath),
         require("./dist/sdk.cjs"), settings, { signal, isCancelled: () => !isCurrent() });
     if (!isCurrent()) return undefined;
-    for (const note of result.notes) output.appendLine(folder.name + ": " + note);
+    for (const note of result.notes) appendEscaped(output, folder.name + ": " + note);
     const text = result.text;
     const written = await syncGeneratedFile(vscode, folder, addonGlobals.filename, addonGlobals.generatedHeader, text, { isCurrent });
     if (written) {
-        output.appendLine(folder.name + ": " + result.globals.length + " XML frame globals from " + manifest.path.split("/").pop());
+        appendEscaped(output, folder.name + ": " + result.globals.length + " XML frame globals from " + manifest.path.split("/").pop());
     }
     return { written, globals: result.globals.length };
 }
@@ -65,7 +66,7 @@ function watchAddonGlobals(folder, manifest, output, queue) {
     const run = () => queueRun(queue,
         () => updateAddonGlobals(folder, manifest, output, { signal: controller.signal, isCurrent }), isCurrent);
     const runner = createSerialRun(run, {
-        onError: error => { if (isCurrent()) output.appendLine(folder.name + ": " + error.message); },
+        onError: error => { if (isCurrent()) appendEscaped(output, folder.name + ": " + error.message); },
     });
     const inFolder = uri => {
         if (uri.scheme !== "file" || !/\.(?:toc|xml)$/i.test(uri.path)) return false;
@@ -126,7 +127,7 @@ function activate(context) {
         const isCurrent = () => current;
         const runner = createSerialRun(() => queueRun(savedQueues.get(key),
             () => updateEditorGlobals(folder, manifest, output, isCurrent), isCurrent),
-            { onError: error => { if (isCurrent()) output.appendLine(folder.name + ": " + error.message); } });
+            { onError: error => { if (isCurrent()) appendEscaped(output, folder.name + ": " + error.message); } });
 
         function schedule(uri) {
             if (uri && !isSameFile(uri, manifest)) return;
@@ -206,21 +207,21 @@ function activate(context) {
         const watcher = globalsWatchers.get(folder.uri.toString());
         if (!watcher) {
             vscode.window.showInformationMessage(folder.uri.scheme === "file"
-                ? "Set zilvereyes.wowToc.addonGlobalsManifest to a TOC filename in " + folder.name + " first."
+                ? escapeInline("Set zilvereyes.wowToc.addonGlobalsManifest to a TOC filename in " + folder.name + " first.")
                 : "AddOn globals can only be generated in a local file workspace.");
             return undefined;
         }
         try {
             const result = await watcher.runNow();
             if (!result) return undefined;
-            vscode.window.showInformationMessage(result.written
+            vscode.window.showInformationMessage(escapeInline(result.written
                 ? folder.name + ": wrote " + result.globals + " XML frame globals to Editor/LuaLS/" + addonGlobals.filename + "."
-                : folder.name + ": Editor/LuaLS/" + addonGlobals.filename + " is up to date (" + result.globals + " XML frame globals).");
+                : folder.name + ": Editor/LuaLS/" + addonGlobals.filename + " is up to date (" + result.globals + " XML frame globals)."));
             return result;
         } catch (error) {
             if (error.name === "AbortError") return undefined;
-            globalsOutput.appendLine(folder.name + ": " + error.message);
-            vscode.window.showErrorMessage(folder.name + ": " + error.message);
+            appendEscaped(globalsOutput, folder.name + ": " + error.message);
+            vscode.window.showErrorMessage(escapeInline(folder.name + ": " + error.message));
             return undefined;
         }
     }
