@@ -94,7 +94,9 @@ function estimateTocItems(text) {
     let items = 0;
     let first = true;
     for (const original of text.split(/\r\n|\n|\r/)) {
-        if (original.length > 1024) items++;
+        // The SDK counts the 1024 limit in UTF-8 bytes, so a line of emoji or CJK text is over it sooner.
+        // A UTF-16 code unit is at most 3 bytes, so a line of 256 or fewer is below the limit without counting.
+        if (original.length > 256 && Buffer.byteLength(original, "utf8") > 1024) items++;
         // Like the SDK, only the first line drops a byte-order mark; on later lines it is leading whitespace.
         const line = first ? original.slice(0, 1024).replace(/^\uFEFF/, "") : original.slice(0, 1024);
         first = false;
