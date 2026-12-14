@@ -16,7 +16,11 @@ function fakeVscode(file, ...documents) {
         Uri: { joinPath: (base, ...parts) => uri(path.join(base.fsPath, ...parts)) },
         workspace: {
             textDocuments: documents,
-            openTextDocument: async () => { throw new Error("syncGeneratedFile must not open the generated file."); },
+            opened: [],
+            async openTextDocument(target) {
+                this.opened.push(target.fsPath);
+                if (documents.length) throw new Error("syncGeneratedFile must not open a file that is open already.");
+            },
         },
     };
 }
@@ -100,13 +104,23 @@ test("a file that already holds the text is not written", async t => {
         header + "Same = nil\n"), false);
 });
 
-test("a file that is not open in the editor is updated without being opened", async t => {
+test("a file that is not open is opened only after it was replaced, so LuaLS reads the new text", async t => {
     const folder = await folderWith(t, header + "First = nil\n");
-    // Another open document is not the generated file.
-    const other = document("-- other\n");
-    other.uri.fsPath = path.join(folder.uri.fsPath, "Other.lua");
-    assert.equal(await syncGeneratedFile(fakeVscode(folder.file, other), folder, "Test.lua", header, header + "Second = nil\n"), true);
-    assert.equal(await fs.readFile(folder.file, "utf8"), header + "Second = nil\n");
+    const vscode = fakeVscode(folder.file);
+    let textWhenOpened;
+    vscode.workspace.openTextDocument = async target => { textWhenOpened = await fs.readFile(target.fsPath, "utf8"); };
+    assert.equal(await syncGeneratedFile(vscode, folder, "Test.lua", header, header + "Second = nil\n"), true);
+    assert.equal(textWhenOpened, header + "Second = nil\n");
+    // A file that already holds the text, or a new file, is not opened.
+    textWhenOpened = undefined;
+    assert.equal(await syncGeneratedFile(vscode, folder, "Test.lua", header, header + "Second = nil\n"), false);
+    const empty = await folderWith(t);
+    assert.equal(await syncGeneratedFile(vscode, empty, "Test.lua", header, header + "First = nil\n"), true);
+    assert.equal(textWhenOpened, undefined);
+    // Failing to open it does not fail the update, as the file was written.
+    vscode.workspace.openTextDocument = async () => { throw new Error("cannot open"); };
+    assert.equal(await syncGeneratedFile(vscode, folder, "Test.lua", header, header + "Third = nil\n"), true);
+    assert.equal(await fs.readFile(folder.file, "utf8"), header + "Third = nil\n");
 });
 
 test("a document opened during the update must show the file as it was read", async t => {
