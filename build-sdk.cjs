@@ -1,5 +1,5 @@
 const { execFileSync } = require("node:child_process");
-const { copyFile } = require("node:fs/promises");
+const { copyFile, rm, writeFile } = require("node:fs/promises");
 const path = require("node:path");
 const { build } = require("esbuild");
 
@@ -21,11 +21,16 @@ const source = "export {parseToc} from " + entry("toc-parser") + ";\n"
     + "export {toGlobalDeclarations} from " + entry("toc-metadata-adapter") + ";\n"
     + "export {analyzeXml} from " + entry("xml-analysis") + ";\n"
     + "export {createLuaLsGlobals} from " + entry("luals-globals") + ";\n";
-build({
+const stamp = path.join(__dirname, "dist", "sdk-source.json");
+// Removed first, so a build that fails part way leaves no stamp next to a partial bundle.
+rm(stamp, { force: true }).then(() => build({
     stdin: { contents: source, resolveDir: sdk },
     bundle: true,
     platform: "node",
     format: "cjs",
     outfile: path.join(__dirname, "dist", "sdk.cjs"),
-}).then(() => copyFile(path.join(sdk, "LICENSE"), path.join(__dirname, "dist", "SDK-LICENSE.txt")))
+})).then(() => copyFile(path.join(sdk, "LICENSE"), path.join(__dirname, "dist", "SDK-LICENSE.txt")))
+    // Written last, so the stamp names the pin only when the whole bundle was built from it.
+    // tests/sdk-bundle.cjs compares it with sdk-source.json, so a bundle from an older pin is not tested.
+    .then(() => writeFile(stamp, JSON.stringify(pin, null, 2) + "\n"))
     .catch(error => { console.error(error); process.exitCode = 1; });

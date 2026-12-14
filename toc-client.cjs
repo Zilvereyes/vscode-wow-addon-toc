@@ -45,8 +45,13 @@ function isActive(condition, family, game, locale) {
     return name === "allowloadgametype" ? matches : !matches;
 }
 
-function selectTocFileEntries({ metadata, entries }, settings) {
-    const { client, textLocale: locale } = normalizeTocSelection(settings);
+/**
+ * Undefined when the TOC's own AllowLoadGameType and ExcludeLoadGameType let it load for the selected client.
+ * Otherwise a sentence that says why none of its files are selected, so a caller does not treat
+ * the TOC as one without files.
+ */
+function tocSelectionProblem(metadata, settings) {
+    const { client } = normalizeTocSelection(settings);
     const [family, game] = clients.get(client) ?? [];
 
     // Repeated unqualified game-type declarations append their allowed or excluded values.
@@ -54,16 +59,34 @@ function selectTocFileEntries({ metadata, entries }, settings) {
     for (const directive of metadata.directives) {
         const name = directive.normalizedName;
         if (!gameDirectives.has(name)) continue;
-        if (directive.conditions.length) return [];
         const values = directive.value.split(",").map(value => value.trim()).filter(Boolean);
-        if (!values.length) return [];
+        if (directive.conditions.length || !values.length) {
+            return "The TOC has a " + directive.name + " line that this check cannot evaluate.";
+        }
         const all = manifestConditions.get(name) ?? [];
         all.push(...values);
         manifestConditions.set(name, all);
     }
-    for (const [name, values] of manifestConditions) {
-        if (!isActive({ name, values }, family, game, locale)) return [];
+    if (!manifestConditions.size) return undefined;
+    const values = [...manifestConditions.values()].flat();
+    if (values.some(value => !gameTypes.has(value.toLowerCase()))) {
+        return "The TOC names a game type that this check does not know.";
     }
+    if (!game) {
+        return "The TOC loads only for some game types, and no WoW client is selected in the settings.";
+    }
+    for (const [name, list] of manifestConditions) {
+        if (!isActive({ name, values: list }, family, game)) {
+            return "The TOC does not load for the selected client (" + client + ").";
+        }
+    }
+    return undefined;
+}
+
+function selectTocFileEntries({ metadata, entries }, settings) {
+    if (tocSelectionProblem(metadata, settings)) return [];
+    const { client, textLocale: locale } = normalizeTocSelection(settings);
+    const [family, game] = clients.get(client) ?? [];
 
     const variables = new Map([["Family", family], ["Game", game], ["TextLocale", locale]]);
     const selected = [];
@@ -81,4 +104,4 @@ function selectTocFileEntries({ metadata, entries }, settings) {
     return selected;
 }
 
-module.exports = { clientTocSuffixes, normalizeTocSelection, selectTocFileEntries };
+module.exports = { clientTocSuffixes, normalizeTocSelection, selectTocFileEntries, tocSelectionProblem };

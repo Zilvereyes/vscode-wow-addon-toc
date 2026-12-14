@@ -47,6 +47,7 @@ async function dependencyFrames(dependency, sdk, settings, options) {
     const leftOut = note => ({ note, bytesRead: result.bytesRead });
     if (result.manifestStatus !== "found") return leftOut(dependency.manifest + " is " + result.manifestStatus);
     if (result.parserErrors.length) return leftOut(dependency.manifest + " contains errors");
+    if (result.selectionProblem) return leftOut(dependency.manifest + ": " + result.selectionProblem.replace(/\.$/, ""));
     if (result.truncated) return leftOut(result.truncationMessage.replace(/\.$/, ""));
     if (result.xmlErrors.length) return leftOut(result.xmlErrors[0] + " could not be read or contains errors");
     const xmlRows = result.files.filter(row => row.status === "unverifiable" && /\.xml$/i.test(row.target.value));
@@ -78,6 +79,8 @@ async function createAddonGlobals(directory, manifestName, sdk, settings = {}, o
     if (result.parserErrors.length) {
         throw new Error(manifestName + " contains errors, so AddOn globals were not updated.");
     }
+    // Writing no names here would remove the names of the client the file was made for.
+    if (result.selectionProblem) throw new Error(manifestName + ": " + result.selectionProblem + " AddOn globals were not updated.");
     if (result.truncated) throw new Error(result.truncationMessage + " AddOn globals were not updated.");
     // A file that cannot be read or has an error, such as one saved halfway through an edit,
     // may hold frames that are not listed.

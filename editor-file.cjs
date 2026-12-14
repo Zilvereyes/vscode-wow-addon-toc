@@ -12,6 +12,10 @@ function changed() {
     return new Error("The generated editor file changed during synchronization.");
 }
 
+function unsavedChanges(filename) {
+    return new Error("Editor/LuaLS/" + filename + " has unsaved changes in the editor, so it was not updated.");
+}
+
 /**
  * Returns true when the file was written, false when it already held text.
  * isCurrent() is checked again right before the file is written, so a run that is no longer wanted writes nothing.
@@ -31,40 +35,50 @@ async function syncGeneratedFile(vscode, folder, filename, header, text, { isCur
         throw new Error("Editor/LuaLS/" + filename + " already contains a hand-written file.");
     }
     const target = vscode.Uri.joinPath(folder.uri, "Editor", "LuaLS", filename);
+    // Only a document that is already open can hold an edit. The file is not opened here, because opening it
+    // would also announce it to language servers such as LuaLS at every update.
+    const openDocument = () => vscode.workspace.textDocuments.find(document =>
+        document.uri.scheme === "file" && path.relative(document.uri.fsPath, target.fsPath) === "");
     if (previous === undefined) {
         // An open editor may hold unsaved text for a file that was deleted on disk. That text wins.
-        const unsaved = () => vscode.workspace.textDocuments.some(document => document.isDirty &&
-            document.uri.scheme === "file" && path.relative(document.uri.fsPath, target.fsPath) === "");
-        if (unsaved()) throw changed();
+        const unsaved = () => openDocument()?.isDirty;
+        if (unsaved()) throw unsavedChanges(filename);
         await replaceGeneratedFile(folder.uri.fsPath, filename, undefined, encoder.encode(text), {
             beforeReplace: async () => {
                 stale();
-                if (unsaved()) throw changed();
+                if (unsaved()) throw unsavedChanges(filename);
             },
         });
         return true;
     }
     // Unsaved changes in an editor win. A document without them may still show the text before the last
     // update, because VS Code reloads it from disk a moment later, so the file on disk is what is compared.
-    const document = await vscode.workspace.openTextDocument(target);
-    let version = document.version;
+    let document = openDocument();
+    let version = document?.version;
     // A new version of the document is either VS Code reloading the file as it was read, which is fine,
-    // or an edit, saved or not, which stops the update.
-    const unchanged = () => {
-        if (document.isDirty) return false;
-        if (document.version === version) return true;
-        if (document.getText().replace(/\r\n/g, "\n") !== normalized) return false;
-        version = document.version;
-        return true;
+    // or an edit, saved or not, which stops the update. A document opened during the update must show the
+    // file as it was read, and one closed during it holds no edit.
+    const check = () => {
+        const current = openDocument();
+        if (!current) {
+            document = undefined;
+            return;
+        }
+        if (current.isDirty) throw unsavedChanges(filename);
+        if (current === document && current.version === version) return;
+        if (current.getText().replace(/\r\n/g, "\n") !== normalized) throw changed();
+        document = current;
+        version = current.version;
     };
-    if (!unchanged()) throw changed();
+    check();
     const disk = (await readGeneratedFile(folder.uri.fsPath, filename)).bytes;
-    if (!unchanged() || !disk || !Buffer.from(disk).equals(previousBytes)) throw changed();
+    check();
+    if (!disk || !Buffer.from(disk).equals(previousBytes)) throw changed();
     // Checked again by the writer before the backup and right before the rename,
     // so an edit made while the files are written is not lost.
     const beforeReplace = async () => {
         stale();
-        if (!unchanged()) throw changed();
+        check();
     };
     await replaceGeneratedFile(folder.uri.fsPath, filename, previousBytes, encoder.encode(text), { beforeReplace });
     return true;

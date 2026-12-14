@@ -174,6 +174,12 @@ function activate(context) {
                 }));
             }
         }
+        // The queues of folders that left the workspace are not needed. A run still on one finishes,
+        // and writes nothing, because its watcher was disposed above.
+        const current = new Set((vscode.workspace.workspaceFolders ?? []).map(folder => folder.uri.toString()));
+        for (const queues of [globalsQueues, savedQueues]) {
+            for (const key of queues.keys()) if (!current.has(key)) queues.delete(key);
+        }
     }
 
     context.subscriptions.push(output, xmlOutput, globalsOutput,

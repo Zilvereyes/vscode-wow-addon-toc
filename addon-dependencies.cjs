@@ -2,7 +2,7 @@ const { constants } = require("node:fs");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { clientTocSuffixes } = require("./toc-client.cjs");
-const { countLines, estimateTocItems, defaultSecurityLimits } = require("./xml-references.cjs");
+const { countLines, estimateTocItems, defaultSecurityLimits, foldCase } = require("./xml-references.cjs");
 
 // This file is shared with wow-addon-dev. It finds the folders of an AddOn's dependencies, which the client
 // loads before the AddOn. A dependency is looked up as a folder next to the AddOn folder, as in Interface/AddOns.
@@ -31,22 +31,30 @@ async function listNames(folder) {
 }
 
 // The name as written, or the only name that matches when case is ignored, as on Windows and macOS.
+// Only A-Z are folded, as in the reference check and the SDK's file-references package. Without such a match,
+// unlisted is true and the name as written is returned, so that the file system's own lookup decides, as the
+// reference check does: Windows also ignores the case of other letters, such as Ä and ä.
 function pickName(names, wanted) {
     if (names.includes(wanted)) return { name: wanted };
-    const folded = wanted.toLowerCase();
-    const matches = names.filter(name => name.toLowerCase() === folded);
+    const folded = foldCase(wanted);
+    const matches = names.filter(name => foldCase(name) === folded);
     if (matches.length === 1) return { name: matches[0] };
-    return { ambiguous: matches.length > 1 };
+    if (matches.length > 1) return { ambiguous: true };
+    return { name: wanted, unlisted: true };
+}
+
+async function isFile(file) {
+    return (await fs.stat(file).catch(() => undefined))?.isFile() ?? false;
 }
 
 // Required names first. A name listed as both is required. Blizzard_ AddOns are part of the client.
 function dependencyNames({ required = [], optional = [] } = {}, ownName, notes) {
     const list = [];
-    const seen = new Set([ownName.toLowerCase()]);
+    const seen = new Set([foldCase(ownName)]);
     for (const [names, isRequired] of [[required, true], [optional, false]]) {
         for (const raw of names) {
             const name = String(raw).trim();
-            const folded = name.toLowerCase();
+            const folded = foldCase(name);
             if (!name || seen.has(folded) || /^blizzard_/.test(folded)) continue;
             seen.add(folded);
             if (!folderName.test(name) || name === "." || name === "..") {
@@ -89,6 +97,8 @@ async function findAddonDependencies(directory, names, settings = {}, options = 
         checkCancellation(signal, isCancelled);
         const match = siblings ? pickName(siblings, dependency.name) : {};
         const folder = match.name && path.join(parent, match.name);
+        // A dependency folder may be a link, as developers often link libraries into Interface/AddOns. Unlike
+        // a path inside the add-on, it is followed: the dependency is checked as the folder it leads to.
         const stat = folder && await fs.stat(folder).catch(() => undefined);
         checkTime();
         if (!stat?.isDirectory()) {
@@ -109,6 +119,11 @@ async function findAddonDependencies(directory, names, settings = {}, options = 
         const bases = suffixes.flatMap(suffix => [match.name + "_" + suffix, match.name + "-" + suffix]);
         for (const base of [...bases, match.name]) {
             const toc = pickName(files, base + ".toc");
+            if (toc.unlisted) {
+                const exists = await isFile(path.join(folder, toc.name));
+                checkTime();
+                if (!exists) continue;
+            }
             if (toc.name || toc.ambiguous) {
                 manifest = toc.name;
                 // Several TOCs match this name when case is ignored, so which one the client reads is not known.

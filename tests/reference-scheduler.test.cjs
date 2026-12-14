@@ -124,7 +124,7 @@ function fakeVscode() {
             Uri: { file: uri },
             Range: class { constructor(...args) { this.args = args; } },
             Diagnostic: class { constructor(range, message, severity) { Object.assign(this, { range, message, severity }); } },
-            DiagnosticSeverity: { Error: 0, Warning: 1 },
+            DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2 },
             RelativePattern: class { constructor(base, pattern) { Object.assign(this, { base, pattern }); } },
             languages: { createDiagnosticCollection: () => collection },
             workspace: { createFileSystemWatcher: () => watcher, onDidSaveTextDocument: on("save") },
@@ -179,6 +179,23 @@ test("reference diagnostics use the caller's names and show truncation", async (
     assert.equal(fake.collection.disposed, true);
     assert.equal(fake.watcher.disposed, true);
     assert.ok(fake.disposables.every(item => item.disposed));
+});
+
+test("a TOC that is not checked for the selected client gets a diagnostic that says why", async () => {
+    const fake = fakeVscode();
+    const root = path.resolve("/addon");
+    const folder = { name: "Demo", uri: fake.uri(root) };
+    const manifest = fake.uri(path.join(root, "Demo.toc"));
+    const statuses = [];
+    const watch = watchXmlReferences(fake.vscode, folder, manifest, { appendLine() {} }, {
+        source: "Test Source", sdk: "sdk", onStatus: status => statuses.push(status), delayMs: 5,
+        findProblems: async () => ({ missingByFile: [], parserErrors: [], selectionProblem: "The TOC loads only for some game types." }),
+    });
+    await until(() => statuses.length === 2, "check");
+    const toc = fake.collection.entries.get(manifest.toString());
+    assert.deepEqual(toc.map(item => [item.code, item.severity, item.message]),
+        [["WOWTOC004", 2, "The TOC loads only for some game types. No file was checked."]]);
+    watch.dispose();
 });
 
 test("a stale or failed reference check does not overwrite the latest result", async () => {
@@ -252,6 +269,45 @@ test("a TOC event whose upper/lower case differs from the setting starts a check
     }
 });
 
+test("files written in Editor/LuaLS do not start a check, but other files and folders do", async () => {
+    for (const platform of ["win32", "linux"]) {
+        const fake = fakeVscode();
+        const root = path.resolve("/addon");
+        const folder = { name: "Demo", uri: fake.uri(root) };
+        let calls = 0;
+        const watch = watchXmlReferences(fake.vscode, folder, fake.uri(path.join(root, "Demo.toc")), { appendLine() {} }, {
+            source: "Test", sdk: "sdk", delayMs: 5, platform,
+            findProblems: async () => (++calls, { missingByFile: [], parserErrors: [] }),
+        });
+        await until(() => calls === 1, "first check");
+        const generated = path.join(root, platform === "win32" ? "editor" : "Editor", "LuaLS");
+        for (const name of ["AddOnGlobals.lua", ".AddOnGlobals.lua.1234.tmp", "AddOnGlobals.lua.bak"]) {
+            fake.listeners.create[0](fake.uri(path.join(generated, name)));
+            fake.listeners.delete[0](fake.uri(path.join(generated, name)));
+        }
+        // Outside the folder, and the folder itself.
+        fake.listeners.create[0](fake.uri(path.resolve("/elsewhere/Core.lua")));
+        fake.listeners.delete[0](fake.uri(root));
+        await wait(40);
+        assert.equal(calls, 1, platform);
+        // A library folder whose name has a dot, and a file next to the TOC.
+        fake.listeners.create[0](fake.uri(path.join(root, "Libs", "LibDataBroker-1.1")));
+        await until(() => calls === 2, "check after a new folder");
+        fake.listeners.delete[0](fake.uri(path.join(root, "Core.lua")));
+        await until(() => calls === 3, "check after a removed file");
+        watch.dispose();
+    }
+});
+
+test("an error thrown by a latest run goes to onError instead of becoming an unhandled rejection", async () => {
+    const errors = [];
+    const runner = createLatestRun(async () => { throw new Error("broken"); }, { delayMs: 5, onError: error => errors.push(error.message) });
+    runner.schedule();
+    await until(() => errors.length === 1, "onError");
+    assert.deepEqual(errors, ["broken"]);
+    runner.dispose();
+});
+
 test("runs on one queue do not overlap, and a run whose watcher was replaced is skipped", async () => {
     const queue = { pending: Promise.resolve() };
     const order = [];
@@ -292,7 +348,7 @@ test("a serial run survives an error from onError itself", async () => {
     runner.dispose();
 });
 
-test("only created or deleted paths that a TOC or XML file can name start a check", async () => {
+test("paths in .git and node_modules start no check when they are created or deleted", async () => {
     const fake = fakeVscode();
     const root = path.resolve("/addon");
     const folder = { name: "Demo", uri: fake.uri(root) };
@@ -306,13 +362,11 @@ test("only created or deleted paths that a TOC or XML file can name start a chec
     event("create", ".git", "index.lock");
     event("delete", ".git", "refs", "heads", "main");
     event("create", "node_modules", "package", "lib");
-    event("create", "Editor", "LuaLS", ".AddOnGlobals.lua.5f0c.tmp");
-    event("create", "Editor", "LuaLS", "AddOnGlobals.lua.bak");
-    event("delete", "Media", "Icon.tga");
-    fake.listeners.create[0](fake.uri(path.resolve("/other", "Core.lua")));
+    event("create", "Libs", "Node_Modules", "x.lua");
     await wait(30);
     assert.equal(calls, 1, "ignored paths start no check");
-    for (const [kind, ...parts] of [["create", "Core.LUA"], ["delete", "Frames", "Main.xml"], ["create", "Other.toc"], ["delete", "Libs"]]) {
+    // A folder named like .gitignore or with dots, such as LibDataBroker-1.1, still does.
+    for (const [kind, ...parts] of [["create", ".gitignore"], ["delete", "Libs", "LibDataBroker-1.1"], ["create", "Core.lua"]]) {
         const before = calls;
         event(kind, ...parts);
         await until(() => calls === before + 1, parts.join("/"));
