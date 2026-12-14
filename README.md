@@ -70,11 +70,11 @@ The read-only report lists account and per-character SavedVariables, with condit
 
 ### SDK dependency
 
-[`sdk-source.json`](sdk-source.json) pins the source revision of [wow-addon-sdk](https://github.com/Zilvereyes/wow-addon-sdk). On either laptop, check out and build that SDK revision, then bundle its public TOC, XML and SavedVariables APIs into the extension. The SDK owns parsing and source ranges. The extension supplies the client selection, file checks and VS Code diagnostics. See the SDK's [editor consumer contract](https://github.com/Zilvereyes/wow-addon-sdk/blob/3cd356c7f6e41d0dd048e0d404056f28ab80d801/docs/EDITOR-CONSUMERS.md) for the API responsibilities.
+[`sdk-source.json`](sdk-source.json) pins the source revision of [wow-addon-sdk](https://github.com/Zilvereyes/wow-addon-sdk). On either laptop, check out and build that SDK revision, then bundle its public TOC, XML and SavedVariables APIs into the extension. The SDK owns parsing and source ranges. The extension supplies the client selection, file checks and VS Code diagnostics. See the SDK's [editor consumer contract](https://github.com/Zilvereyes/wow-addon-sdk/blob/11b441afa974686327f5cd18a68c4f6c23b81a2c/docs/EDITOR-CONSUMERS.md) for the API responsibilities.
 
 ```powershell
 git clone https://github.com/Zilvereyes/wow-addon-sdk.git
-git -C wow-addon-sdk switch --detach 3cd356c7f6e41d0dd048e0d404056f28ab80d801
+git -C wow-addon-sdk switch --detach 11b441afa974686327f5cd18a68c4f6c23b81a2c
 npm --prefix wow-addon-sdk ci
 npm --prefix wow-addon-sdk run build
 
