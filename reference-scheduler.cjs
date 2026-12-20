@@ -114,6 +114,7 @@ function watchXmlReferences(vscode, folder, manifest, output, options) {
     const diagnostics = vscode.languages.createDiagnosticCollection("wow-toc-xml-references");
     const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, "**/*"));
     const manifestName = manifest.path.split("/").pop();
+    let warnedMissing = false;
 
     function diagnostic(range, message, severity, code) {
         const { start, end } = range;
@@ -130,6 +131,7 @@ function watchXmlReferences(vscode, folder, manifest, output, options) {
             const { missingByFile, wrongCaseByFile = [], parserErrors, truncationMessage, selectionProblem } = await findProblems(folder.uri.fsPath,
                 manifestName, sdk, message => notes.push(message), settings, { signal });
             if (!isCurrent()) return;
+            warnedMissing = false;
             for (const note of notes) appendEscaped(output, folder.name + ": " + note);
             const entries = missingByFile.map(({ file, missing }) => [vscode.Uri.file(file), missing.map(reference =>
                 diagnostic(reference.target.source.range,
@@ -175,6 +177,16 @@ function watchXmlReferences(vscode, folder, manifest, output, options) {
             diagnostics.clear();
             onStatus({ status: "unavailable" });
             appendEscaped(output, folder.name + ": " + error.message);
+            const message = "File reference check failed: " + escapeInline(error.message);
+            if (error.code === "MANIFEST_NOT_FOUND") {
+                if (!warnedMissing) void vscode.window.showWarningMessage(escapeInline(folder.name) + ": " + message);
+                warnedMissing = true;
+            } else {
+                warnedMissing = false;
+                const start = { line: 0, column: 0 };
+                diagnostics.set([[manifest, [diagnostic({ start, end: start }, message,
+                    vscode.DiagnosticSeverity.Error, "WOWTOC005")]]]);
+            }
         }
     }, { delayMs, onError: error => appendEscaped(output, folder.name + ": " + error.message) });
 

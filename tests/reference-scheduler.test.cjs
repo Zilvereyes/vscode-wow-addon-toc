@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
+const os = require("node:os");
 const path = require("node:path");
 const { test } = require("node:test");
 const { createLatestRun, createSerialRun, isSameFile, queueRun, watchXmlReferences } = require("../reference-scheduler.cjs");
@@ -200,7 +201,7 @@ test("a TOC that is not checked for the selected client gets a diagnostic that s
     watch.dispose();
 });
 
-test("a stale or failed reference check does not overwrite the latest result", async () => {
+test("a stale reference check is dropped and a current failure is reported on the TOC", async () => {
     const fake = fakeVscode();
     const root = path.resolve("/addon");
     const folder = { name: "Demo", uri: fake.uri(root) };
@@ -234,9 +235,51 @@ test("a stale or failed reference check does not overwrite the latest result", a
 
     fake.listeners.save[0]({ uri: manifest });
     await until(() => statuses.at(-1) === "unavailable", "failed check");
-    assert.equal(fake.collection.cleared, 1);
+    const [failure] = fake.collection.entries.get(manifest.toString());
+    assert.deepEqual([failure.source, failure.code, failure.severity, failure.message],
+        ["Test Source", "WOWTOC005", fake.vscode.DiagnosticSeverity.Error, "File reference check failed: read\\u2066 failed"]);
     assert.deepEqual(output, ["Demo: read\\u2066 failed"]);
     watch.dispose();
+});
+
+test("a missing TOC warns once, an invalid TOC shows an error, and a successful check clears it", async t => {
+    const fake = fakeVscode();
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "wow-toc-watch-"));
+    t.after(() => fs.rm(root, { recursive: true, force: true }));
+    const manifest = fake.uri(path.join(root, "Demo.toc"));
+    const warnings = [];
+    fake.vscode.window = { showWarningMessage: message => warnings.push(message) };
+    const statuses = [];
+    const watch = watchXmlReferences(fake.vscode, { name: "Demo", uri: fake.uri(root) }, manifest, { appendLine() {} }, {
+        source: "Test Source", sdk: require("../dist/sdk.cjs"), delayMs: 5,
+        onStatus: ({ status }) => { if (status !== "checking") statuses.push(status); },
+    });
+    t.after(() => watch.dispose());
+    const recheck = () => fake.listeners.save[0]({ uri: manifest });
+    await until(() => statuses.length === 1, "missing TOC");
+    recheck();
+    await until(() => statuses.length === 2, "still missing");
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /Demo\.toc was not found/);
+    assert.equal(fake.collection.entries.size, 0);
+
+    await fs.writeFile(manifest.fsPath, Buffer.from([0xff]));
+    recheck();
+    await until(() => statuses.length === 3, "invalid encoding");
+    const [error] = fake.collection.entries.get(manifest.toString());
+    assert.equal(error.code, "WOWTOC005");
+    assert.match(error.message, /Demo\.toc is not valid UTF-8/);
+
+    await fs.writeFile(manifest.fsPath, "## Title: Demo\n");
+    recheck();
+    await until(() => statuses.length === 4, "repaired TOC");
+    assert.deepEqual(statuses, ["unavailable", "unavailable", "unavailable", "finished"]);
+    assert.equal(fake.collection.entries.size, 0);
+
+    await fs.unlink(manifest.fsPath);
+    fake.listeners.delete[0](manifest);
+    await until(() => statuses.length === 5, "TOC deleted again");
+    assert.equal(warnings.length, 2);
 });
 
 test("files are matched the way the platform's file system matches names", () => {
