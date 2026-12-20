@@ -549,7 +549,8 @@ async function findFileReferenceProblems(directory, manifestName, sdk, report = 
     if (result.cancelled) return { missingByFile: [], wrongCaseByFile: [], parserErrors: [], cancelled: true };
     // Without a TOC there is nothing to check, which is not the same as finding no problem.
     if (result.manifestStatus === "missing") {
-        throw new Error(manifestName + " was not found in the add-on folder, so no file was checked.");
+        throw Object.assign(new Error(manifestName + " was not found in the add-on folder, so no file was checked."),
+            { code: "MANIFEST_NOT_FOUND" });
     }
     if (result.manifestStatus === "unverifiable") {
         throw new Error(manifestName + " is not a regular file in the add-on folder, or it is a link, so no file was checked.");
